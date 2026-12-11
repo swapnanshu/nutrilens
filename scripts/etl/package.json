@@ -1,0 +1,17 @@
+{
+  "name": "@nutrilens/etl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build-catalog": "tsx src/build-catalog.ts",
+    "generate-embeddings": "tsx src/generate-siglip-embeddings.ts"
+  },
+  "dependencies": {
+    "@nutrilens/shared": "*",
+    "zod": "^3.24.2"
+  }
+}

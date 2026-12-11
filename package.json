@@ -1,0 +1,31 @@
+{
+  "name": "nutrilens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "scripts/*",
+    "apps/*",
+    "workers/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --build --emitDeclarationOnly",
+    "build": "tsc --build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "etl:build": "npm --workspace=@nutrilens/etl run build-catalog",
+    "etl:build:sample": "npm --workspace=@nutrilens/etl run build-catalog -- --sample",
+    "etl:embeddings": "npm --workspace=@nutrilens/etl run generate-embeddings",
+    "etl:embeddings:dry-run": "npm --workspace=@nutrilens/etl run generate-embeddings -- --dry-run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

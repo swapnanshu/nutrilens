@@ -1,0 +1,5 @@
+meal_id,date_iso,cuisine_region,meal_type,is_multi_item_thali,is_saved_house_recipe,dish_name_en,regional_alias,food_state,household_unit,unit_qty,weighed_grams,oil_level,ground_truth_kcal,ground_truth_protein_g,ground_truth_carbs_g,ground_truth_fat_g,tier2_top5_hit,tier3_item_recall_pct,tier3_json_valid,displayed_kcal_min,displayed_kcal_max,gt_within_range,correction_taps,notes
+M001,2026-12-11,maharashtrian,home_cooked,true,false,Wheat Chapati,poli,cooked,roti,2,70,normal,208,6.9,39.5,2.6,,,,,,,Weigh on kitchen scale before eating
+M001,2026-12-11,maharashtrian,home_cooked,true,false,Toor Dal Amti,amti,cooked,katori,1,150,normal,165,8.1,21.0,5.3,,,,,,,Record actual katori ml calibration
+M002,2026-12-11,south_indian,home_cooked,false,true,Steamed Rice Idli,idli,cooked,piece,3,120,normal,175,5.3,36.2,0.7,,,,,,,Single-dish / saved combo test
+M003,2026-12-11,north_indian,packaged,false,false,Whole Wheat Marie Biscuits,marie,cooked,g,25,25,normal,111,2.0,19.1,2.9,,,,,,,Ground truth from physical nutrition label
