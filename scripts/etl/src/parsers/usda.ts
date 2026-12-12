@@ -42,12 +42,25 @@ export function parseUsdaRecords(entries: readonly UsdaFoodInput[]): FoodRecord[
     if (!nameEn) continue;
 
     const kcal = parseRequiredNutrient(entry.nutrients.kcal);
-    const protein = parseRequiredNutrient(entry.nutrients.protein_g);
-    const carbs = parseRequiredNutrient(entry.nutrients.carbs_g);
-    const fat = parseRequiredNutrient(entry.nutrients.fat_g);
-    if (kcal === null || protein === null || carbs === null || fat === null) {
+    const rawProtein = parseRequiredNutrient(entry.nutrients.protein_g);
+    const rawCarbs = parseRequiredNutrient(entry.nutrients.carbs_g);
+    const rawFat = parseRequiredNutrient(entry.nutrients.fat_g);
+    if (
+      kcal === null ||
+      kcal > 1000 ||
+      rawProtein === null ||
+      rawProtein > 105 ||
+      rawCarbs === null ||
+      rawCarbs > 105 ||
+      rawFat === null ||
+      rawFat > 105
+    ) {
       continue;
     }
+    // Clamp UKFCT monosaccharide-equivalent / lab rounding (100..105 g) to physical 100 g ceiling
+    const protein = Math.min(100, rawProtein);
+    const carbs = Math.min(100, rawCarbs);
+    const fat = Math.min(100, rawFat);
 
     const candidate: FoodRecord = {
       id: `usda:${String(entry.fdcId).trim()}`,

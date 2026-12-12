@@ -102,12 +102,24 @@ export function parseOffIndiaProducts(
     if (!n) continue;
 
     const kcal = parseRequiredNutrient(n['energy-kcal_100g']);
-    const protein = parseRequiredNutrient(n.proteins_100g);
-    const carbs = parseRequiredNutrient(n.carbohydrates_100g);
-    const fat = parseRequiredNutrient(n.fat_100g);
-    if (kcal === null || protein === null || carbs === null || fat === null) {
+    const rawProtein = parseRequiredNutrient(n.proteins_100g);
+    const rawCarbs = parseRequiredNutrient(n.carbohydrates_100g);
+    const rawFat = parseRequiredNutrient(n.fat_100g);
+    if (
+      kcal === null ||
+      kcal > 1000 ||
+      rawProtein === null ||
+      rawProtein > 105 ||
+      rawCarbs === null ||
+      rawCarbs > 105 ||
+      rawFat === null ||
+      rawFat > 105
+    ) {
       continue;
     }
+    const protein = Math.min(100, rawProtein);
+    const carbs = Math.min(100, rawCarbs);
+    const fat = Math.min(100, rawFat);
 
     const allergens = toStringArray(product.allergens_tags)
       .map((tag) => tag.replace(/^[a-z]{2}:/i, '').trim().toLowerCase())
