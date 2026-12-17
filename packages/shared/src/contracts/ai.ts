@@ -1,10 +1,48 @@
 import { z } from 'zod';
 
-export const VLM_PLACEHOLDERS = {
-  VLM_MODEL_ID: '[TBD: Lock after M0 Vision Spike]',
-  ESTIMATED_NEURONS_PER_CALL: '[TBD: Lock after M0 Vision Spike]',
-  MEAL_DECOMPOSITION_PROMPT: '[TBD: Lock after M0 Vision Spike]',
-  NUTRITION_LABEL_OCR_PROMPT: '[TBD: Lock after M0 Vision Spike]',
+/**
+ * Locked after M0B 21-photo Cloudflare Workers AI Vision Spike (Dec 2026).
+ * Winner: @cf/google/gemma-4-26b-a4b-it with enable_thinking: false
+ * (9.65 avg neurons/call measured -> 15 budgeted = ~600 calls/day within 9,000-neuron cap, 2.84 s p50).
+ */
+export const VLM_CONFIG = {
+  VLM_MODEL_ID: '@cf/google/gemma-4-26b-a4b-it',
+  VLM_FALLBACK_MODEL_ID: '@cf/meta/llama-3.2-11b-vision-instruct',
+  ESTIMATED_NEURONS_PER_CALL: 15,
+  MEASURED_AVG_NEURONS_PER_CALL: 9.65,
+  BYOK_GEMINI_MODEL_ID: 'gemini-3.5-flash-lite',
+  MODEL_OPTIONS: {
+    max_tokens: 700,
+    temperature: 0.1,
+    chat_template_kwargs: { enable_thinking: false },
+  },
+  MEAL_DECOMPOSITION_PROMPT: `You are a structured Indian food identification engine for a pre-meal food tracker.
+Analyze the meal photo and decompose every visible dish (especially multi-item Indian thalis).
+
+STRICT RULES:
+1. Return ONLY a single compact valid JSON object (no markdown fences, no commentary, no extra keys).
+2. NEVER calculate or include calories, kcal, protein, carbs, fat, fibre, sodium, or any nutrition numbers.
+3. NEVER make medical, diagnostic, or food-safety claims.
+4. portion_unit MUST be strictly one of: "katori", "roti", "ladle", "tbsp", "piece" (use "g" or "ml" ONLY if an exact weight/volume <=20 is needed). NEVER output "plate", "bowl", "cup", or "serving" — map bowls/plates of sabzi, dal, rice, or salad to "katori" or "ladle".
+5. portion_qty MUST be a positive number <= 20 (typically 0.5 to 6 in household units). NEVER output gram weights like 100 or 150.
+6. oil_level_guess MUST be strictly "light", "normal", or "rich". NEVER output "low", "medium", or "high".
+7. confidence MUST be strictly "high", "medium", or "low". Set "low" for restaurant/street food or visually ambiguous gravies.
+8. components MUST contain 1 to 4 short ingredient names (NEVER more than 8).
+9. Map canonical_hint to a concise lowercase Indian dish name (e.g., "toor dal amti", "chapati", "steamed rice", "bhindi sabzi", "idli", "sambar").
+
+REQUIRED JSON SCHEMA:
+{"dishes":[{"name":"string","canonical_hint":"string","components":["1-4 short strings"],"portion_unit":"katori|roti|ladle|tbsp|piece|g|ml","portion_qty":1,"oil_level_guess":"light|normal|rich","is_restaurant_guess":false,"confidence":"high|medium|low"}],"is_multi_item_thali":false}`,
+  NUTRITION_LABEL_OCR_PROMPT: `You are a structured Nutrition Facts label OCR extractor for Indian packaged foods.
+Read the printed Nutrition Information table and FSSAI date stamp from the photo.
+
+STRICT RULES:
+1. Return ONLY a single valid JSON object. No markdown fences, no commentary, no extra keys.
+2. Extract ONLY values explicitly printed per 100 g (or per 100 ml). If a nutrient is NOT printed, set it to null — NEVER guess or use 0 for missing nutrients.
+3. Distinguish FSSAI "use_by" (Use By / Expiry) from "best_before" (Best Before). Set date_info to null if not visible.
+4. NEVER make medical or food-safety claims.
+
+REQUIRED JSON SCHEMA:
+{"product_name_guess":"string|null","serving_size_g":null,"per_100g":{"kcal":null,"protein_g":null,"carbs_g":null,"fat_g":null,"fibre_g":null,"sodium_mg":null,"added_sugar_g":null},"veg_mark":"veg|non_veg|unknown","allergens_raw":[],"date_info":{"type":"use_by|best_before","raw_text":"string","iso_date":"YYYY-MM-DD|null"}}`,
 } as const;
 
 export const HouseholdUnitSchema = z.enum([

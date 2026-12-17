@@ -17,7 +17,10 @@
     "etl:build": "npm --workspace=@nutrilens/etl run build-catalog",
     "etl:build:sample": "npm --workspace=@nutrilens/etl run build-catalog -- --sample",
     "etl:embeddings": "npm --workspace=@nutrilens/etl run generate-embeddings",
-    "etl:embeddings:dry-run": "npm --workspace=@nutrilens/etl run generate-embeddings -- --dry-run"
+    "etl:embeddings:dry-run": "npm --workspace=@nutrilens/etl run generate-embeddings -- --dry-run",
+    "spike:dry-run": "npm --workspace=@nutrilens/etl run vision-spike -- --dry-run",
+    "spike:live": "npm --workspace=@nutrilens/etl run vision-spike -- --live",
+    "spike:verify-kv": "npm --workspace=@nutrilens/etl run vision-spike -- --verify-kv"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

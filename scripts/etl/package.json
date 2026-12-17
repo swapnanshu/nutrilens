@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build-catalog": "tsx src/build-catalog.ts",
-    "generate-embeddings": "tsx src/generate-siglip-embeddings.ts"
+    "generate-embeddings": "tsx src/generate-siglip-embeddings.ts",
+    "vision-spike": "tsx src/vision-spike.ts"
   },
   "dependencies": {
     "@nutrilens/shared": "*",

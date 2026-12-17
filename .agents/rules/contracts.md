@@ -11,11 +11,12 @@ All schemas and pure domain functions live in `packages/shared` and are shared b
 
 ## 1. Tier 3 Cloud Relay & BYOK Contracts
 
-### Model & Prompt Placeholders
-- **Cloudflare Workers AI Winning Model ID:** `[TBD: Lock after M0 Vision Spike]` *(candidate shootout: `@cf/meta/llama-3.2-11b-vision-instruct` vs. `@cf/google/gemma-3-12b-it` on 10 real Indian meal photos)*.
-- **Measured Neurons per Call:** `[TBD: Lock after M0 Vision Spike]`.
-- **Meal Decomposition System Prompt:** `[TBD: Lock after M0 Vision Spike]`.
-- **Nutrition Label OCR System Prompt:** `[TBD: Lock after M0 Vision Spike]`.
+### Locked Model & Prompt Configuration (M0B Vision Spike — Dec 2026)
+- **Cloudflare Workers AI Winning Model ID:** `@cf/google/gemma-4-26b-a4b-it` with `chat_template_kwargs: { enable_thinking: false }`, `max_tokens: 700`, `temperature: 0.1` *(21-photo real Indian meal shootout winner over `@cf/meta/llama-3.2-11b-vision-instruct` and `@cf/meta/llama-4-scout-17b-16e-instruct`; `@cf/google/gemma-3-12b-it` returned 403 on free accounts)*.
+- **Optional Fast Fallback Model ID:** `@cf/meta/llama-3.2-11b-vision-instruct` (36.16 avg neurons/call, 2.69 s p50).
+- **Measured / Budgeted Neurons per Call:** `9.65` measured avg → **`15` budgeted** (`ESTIMATED_NEURONS_PER_CALL = 15`, supporting ~600–930 calls/day within the 9,000-neuron circuit breaker).
+- **BYOK Gemini Flash-Lite Model ID:** `gemini-3.5-flash-lite` (~500 RPD / 15 RPM free tier).
+- **Meal Decomposition & Nutrition Label OCR System Prompts:** Locked as `VLM_CONFIG.MEAL_DECOMPOSITION_PROMPT` and `VLM_CONFIG.NUTRITION_LABEL_OCR_PROMPT` in `packages/shared/src/contracts/ai.ts`.
 
 ### Strict AI Output Contract (Zero Calculated Nutrition)
 Both `/api/analyze-meal` and `/api/ocr-label` (and the BYOK Gemini adapter) validate responses with `.strict()` Zod schemas so any hallucinated calorie/macro computation on meal photos is rejected before reaching the UI.

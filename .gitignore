@@ -6,6 +6,10 @@ dist/
 coverage/
 scripts/etl/raw/
 scripts/etl/out/
+scripts/etl/spike-photos/*.jpg
+scripts/etl/spike-photos/*.jpeg
+scripts/etl/spike-photos/*.png
+scripts/etl/spike-photos/prepared/
 .wrangler/
 .DS_Store
 Thumbs.db

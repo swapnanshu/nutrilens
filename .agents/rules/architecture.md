@@ -295,8 +295,8 @@ id = "<FILL_AFTER_M0_KV_CREATE>"
 [vars]
 DAILY_NEURON_LIMIT = "9000"              # 90% circuit breaker of 10,000 free neurons/day
 DEFAULT_TOKEN_DAILY_LIMIT = "15"
-VLM_MODEL_ID = "[TBD: Lock after M0 Vision Spike]"
-ESTIMATED_NEURONS_PER_CALL = "[TBD: Lock after M0 Vision Spike]"
+VLM_MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"
+ESTIMATED_NEURONS_PER_CALL = "15"        # Measured 9.65 avg in M0B spike; 15 conservative budget
 ```
 
 - Deploy under same-origin Cloudflare Pages Functions or Worker route `/api/*` on the same single no-card Cloudflare account to avoid CORS preflights.

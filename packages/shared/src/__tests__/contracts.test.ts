@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   AnalyzeMealResponseSchema,
   DAILY_NEURON_CIRCUIT_BREAKER,
+  FORBIDDEN_COPY_REGEX,
   FoodRecordSchema,
   ImageAnalyzeRequestSchema,
   OcrLabelResponseSchema,
   RelayErrorSchema,
-  VLM_PLACEHOLDERS,
+  VLM_CONFIG,
   applyQuotaUsage,
   createEmptyDailyQuota,
   evaluateQuotaPreflight,
@@ -15,9 +16,12 @@ import {
 } from '../index.js';
 
 describe('Strict AI & Catalog Contracts', () => {
-  it('keeps M0 vision spike placeholders intact until M0B lock', () => {
-    expect(VLM_PLACEHOLDERS.VLM_MODEL_ID).toBe('[TBD: Lock after M0 Vision Spike]');
-    expect(VLM_PLACEHOLDERS.ESTIMATED_NEURONS_PER_CALL).toBe('[TBD: Lock after M0 Vision Spike]');
+  it('locks M0B vision spike winning model, neuron budget, and safe JSON-only prompts', () => {
+    expect(VLM_CONFIG.VLM_MODEL_ID).toBe('@cf/google/gemma-4-26b-a4b-it');
+    expect(VLM_CONFIG.ESTIMATED_NEURONS_PER_CALL).toBe(15);
+    expect(VLM_CONFIG.MODEL_OPTIONS.chat_template_kwargs.enable_thinking).toBe(false);
+    expect(FORBIDDEN_COPY_REGEX.test(VLM_CONFIG.MEAL_DECOMPOSITION_PROMPT)).toBe(false);
+    expect(FORBIDDEN_COPY_REGEX.test(VLM_CONFIG.NUTRITION_LABEL_OCR_PROMPT)).toBe(false);
   });
 
   it('validates clean /api/analyze-meal JSON without calculated nutrition', () => {
