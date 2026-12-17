@@ -72,7 +72,7 @@ All latency targets are measured on the primary floor device (**Android 10+ Chro
 
 | Journey / Step | Target (p50) | Hard Cap (p95) | Timeout / Fallback Behavior |
 |---|---:|---:|---|
-| **Cold start** (tap Home Screen icon → live camera viewfinder ready) | ≤ 1.5 s | ≤ 2.5 s | Cached app shell via Workbox; camera stream initializes before secondary UI hydrates |
+| **Cold start** (tap Home Screen icon → Today Home cockpit ready; or live camera if *Launch straight to Camera* is enabled) | ≤ 0.8 s (Home) / ≤ 1.5 s (Camera) | ≤ 1.5 s / ≤ 2.5 s | Cached app shell via Workbox; Today Home renders instantly without waiting on camera hardware init |
 | **Barcode scan → full verdict** (warm local OFF India DB) | ≤ 3.0 s | ≤ 4.5 s | Native `BarcodeDetector` (Android) / `zxing-wasm` (iOS); live OFF API fallback only if local miss + online |
 | **Photo tap → Tier 2 on-device Top-5 dish chips + instant range** *(single dishes & saved combos)* | ≤ 1.5 s | ≤ 3.0 s | Quantized SigLIP vision encoder (WebGPU; WASM fallback); user can tap a chip immediately without waiting for cloud |
 | **Photo tap → Tier 3 cloud-refined multi-dish thali verdict** | ≤ 8.0 s | ≤ 15.0 s | Decomposes multi-item Indian thalis; at **15.0 s hard timeout**, abort cloud fetch automatically; keep Tier 2 chips + instant search active—never block the user |
@@ -102,7 +102,7 @@ flowchart TD
 ```
 
 #### Flow A: Home-Cooked Plate (Primary Flow)
-1. **Launch (≤1.5 s):** Opens straight to live camera viewfinder with active profile pill at top (1-tap family switcher) and search/mic bar at bottom.
+1. **Launch (≤0.8 s Home / ≤1.5 s Camera):** Opens by default to the **Today Home** landing cockpit (Remaining-Today ring, conditional urgent Leftover pill, 1-tap House Recipes strip, Today's 4 Meal Slots, top-bar Profile Switcher & Settings gear, and symmetrical 3-slot frosted-glass bottom dock: `Today` · `[ ● Scan ]` · `Freshness`). Tapping **Scan** (or enabling *"Launch straight to Camera"* in Settings) opens the full-bleed live camera viewfinder with a top-left `44×44 px` **Back** button to return to Today Home.
 2. **Capture:** User snaps one photo of their plate/thali. Client immediately downscales a copy to ≤512 px max dimension, strips all EXIF/GPS metadata, and discards the raw original from memory after processing.
 3. **Instant First Estimate (≤1.5 s — Single Dishes & Saved Combos):** On-device SigLIP computes one global image embedding and ranks the local single-dish catalog + saved **House Recipes** (both individual staples and recurring composite meal combos), boosted by household cuisine & recency. Top-5 chips appear immediately with default household portions and uncertainty ranges.
 4. **Background Cloud Refinement (≤8 s p50 / 15 s cap — Multi-Dish Thali Decomposition):** If online and under quota, the resized image goes to the Cloudflare Worker relay. Because a single global embedding cannot segment 3–6 items on a crowded thali, **Tier 3 Cloud VLM is explicitly responsible for multi-dish thali decomposition**, returning *structured dish identities, component breakdown, estimated household units, and oil-level guesses*—**never nutrient numbers**. The UI smoothly updates unedited fields; if the user already tapped a chip or saved combo, their manual edit takes precedence.
@@ -185,7 +185,7 @@ NutriLens **never outputs "Safe to eat"** and **makes zero camera-based freshnes
   - *Phase 2 (Background Backfill):* Stream-seed the ~26.6k India Open Food Facts subset in idle chunks while the user can already use the camera and search.
   - Call `navigator.storage.persist()` on first launch/install to request eviction protection for IndexedDB and cached model weights.
 - **Security Headers & Strict CSP (Cloudflare Pages `_headers`):** Enforce strict HTTP security headers at the Cloudflare Pages edge: `Content-Security-Policy` (`default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'` for ONNX/ZXing WASM, `object-src 'none'`, `frame-ancestors 'none'`, and an explicit `connect-src` allowlist restricted strictly to `'self'`, `https://world.openfoodfacts.org`, the model-weight origin during opt-in download, and `https://generativelanguage.googleapis.com` for opt-in BYOK), plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Permissions-Policy: camera=(self), microphone=(self)`.
-- **Accessibility & Ergonomics:** WCAG 2.2 AA contrast, dark mode support, one-handed thumb-zone primary controls, minimum `44×44 px` touch targets, screen-reader labels for ranges and badges.
+- **Accessibility & Ergonomics:** WCAG 2.2 AA contrast, **Obsidian Glass Dark-Mode Only** in v1 (eliminating dual-theme contrast drift and CSS overhead), one-handed thumb-zone primary controls, minimum `44×44 px` touch targets on every interactive control, screen-reader labels for ranges and badges.
 - **Privacy & Telemetry:** **Zero** third-party analytics, crash-reporting trackers, ads, or cookies.
 
 ---
@@ -396,7 +396,7 @@ interface NutriLensDB {
 
   // 6. Local App Settings & Optional Keys
   settings: {
-    key: 'family_token' | 'byok_gemini_key' | 'byok_consent_ts' | 'siglip_downloaded' | 'catalog_version' | 'dark_mode';
+    key: 'family_token' | 'byok_gemini_key' | 'byok_consent_ts' | 'siglip_downloaded' | 'catalog_version' | 'off_catalog_version' | 'launch_to_camera';
     value: unknown;
   };
 }

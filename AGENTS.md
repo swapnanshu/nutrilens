@@ -32,7 +32,7 @@ Load these docs on demand when working in their domain (do not preload all at on
 | `PRD.md` | Product requirements, personas, UX flows, latency targets, open datasets, and M0–M5 ship gates. |
 | `.agents/rules/architecture.md` | Monorepo layout, pinned deps, Dexie v1 schema/indexes, Web Worker chunked seeding, Vite code-splitting, Cloudflare `wrangler.toml`, and Pages CSP `_headers`. |
 | `.agents/rules/contracts.md` | Worker API & BYOK Zod schemas, `quota:YYYY-MM-DD` single-write KV design, deterministic math formulas, oil deltas, freshness rules, and `.ics` template. |
-| `.agents/rules/ui-spec.md` | *(Deferred until right before M1)* Screen layouts, WCAG 2.2 AA tokens, thumb-zone controls, and component states. |
+| `.agents/rules/ui-spec.md` | Locked Obsidian Glass (Dark-Mode Only) tokens, CSP-safe CSS sliding-thumb & step-transition specs, all 10 screens, thumb-zone rules, and 6 safety-mode UI states. |
 
 ## Current Phase & Scope Discipline
 

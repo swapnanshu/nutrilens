@@ -179,7 +179,7 @@ export type SettingKey =
   | 'siglip_downloaded'
   | 'catalog_version'
   | 'off_catalog_version'
-  | 'dark_mode';
+  | 'launch_to_camera';
 
 export interface SettingRecord {
   key: SettingKey;
