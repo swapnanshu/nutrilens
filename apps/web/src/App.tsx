@@ -27,13 +27,23 @@ import {
 } from './features/recipes/recipeHelpers.js';
 import { SearchSheet } from './features/search/SearchSheet.js';
 import { SettingsScreen } from './features/settings/SettingsScreen.js';
-import { ConfirmSheet } from './features/verdict/ConfirmSheet.js';
+import {
+  ConfirmSheet,
+  type ConfirmPlateVisionSession,
+} from './features/verdict/ConfirmSheet.js';
 import {
   buildPreMealVerdict,
   createMealLogFromVerdict,
 } from './features/verdict/verdictEngine.js';
 import { VerdictScreen } from './features/verdict/VerdictScreen.js';
+import type { VisionCandidateChip } from './features/vision-t2/siglipRanking.js';
+import { useVisionModel } from './features/vision-t2/useVisionModel.js';
+import { analyzePlateWithTier2 } from './features/vision-t2/visionService.js';
 import { getTodayIso, guessCurrentMealSlot } from './lib/date.js';
+import {
+  revokePreparedPlateImage,
+  type PreparedPlateImage,
+} from './lib/imagePrep.js';
 
 type RouteView =
   | { name: 'home' }
@@ -47,6 +57,7 @@ type RouteView =
 export function App() {
   const seeder = useCatalogSeeder();
   const profilesState = useProfiles();
+  const vision = useVisionModel();
 
   const [route, setRoute] = useState<RouteView>({ name: 'home' });
   const [activeTab, setActiveTab] = useState<DockTab>('today');
@@ -58,7 +69,16 @@ export function App() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [manageRecipesOpen, setManageRecipesOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [visionBannerDismissed, setVisionBannerDismissed] = useState(false);
+  const [plateSession, setPlateSession] = useState<
+    (ConfirmPlateVisionSession & {
+      image: PreparedPlateImage;
+      embedding: Float32Array | null;
+      userEdited: boolean;
+    }) | null
+  >(null);
   const bootLaunchAppliedRef = useRef(false);
+  const activeCaptureSeqRef = useRef(0);
 
   const todayIso = getTodayIso();
   const activeProfile = profilesState.activeProfile;
@@ -107,6 +127,14 @@ export function App() {
       mealSlot: activeSlot,
     });
   }, [activeProfile, draftItems, todayLogs, activeSlot]);
+
+  const clearPlateSession = useCallback(() => {
+    activeCaptureSeqRef.current += 1;
+    setPlateSession((prev) => {
+      if (prev) revokePreparedPlateImage(prev.image);
+      return null;
+    });
+  }, []);
 
   if (profilesState.loading) {
     return (
@@ -165,6 +193,106 @@ export function App() {
     setRoute({ name: 'verdict' });
   }
 
+  async function applyVisionChipToDraft(chip: VisionCandidateChip) {
+    if (!activeProfile) return;
+    if (chip.kind === 'house_recipe' && chip.recipe) {
+      const expanded = await expandHouseRecipeToDraftItems(db, chip.recipe);
+      if (expanded.length > 0) {
+        setDraftItems(expanded);
+        setPlateSession((prev) =>
+          prev ? { ...prev, selectedChipId: chip.id, userEdited: true } : null,
+        );
+      }
+      return;
+    }
+    if (chip.kind === 'food' && chip.food) {
+      setDraftItems([createDraftItemFromFood(chip.food, activeProfile.vessel_calibration)]);
+      setPlateSession((prev) =>
+        prev ? { ...prev, selectedChipId: chip.id, userEdited: true } : null,
+      );
+    }
+  }
+
+  async function handlePlateCaptured(image: PreparedPlateImage) {
+    if (!activeProfile) {
+      revokePreparedPlateImage(image);
+      return;
+    }
+    const seq = activeCaptureSeqRef.current + 1;
+    activeCaptureSeqRef.current = seq;
+
+    setPlateSession((prev) => {
+      if (prev) revokePreparedPlateImage(prev.image);
+      return {
+        image,
+        previewUrl: image.previewUrl,
+        analyzing: true,
+        chips: [],
+        selectedChipId: null,
+        statusMessage: null,
+        backend: null,
+        durationMs: null,
+        hasEmbedding: false,
+        needsDownload: false,
+        embedding: null,
+        userEdited: false,
+      };
+    });
+    setActiveSlot(guessCurrentMealSlot());
+    setDraftItems([]);
+    setRoute({ name: 'confirm' });
+
+    const res = await analyzePlateWithTier2(db, image, activeProfile, vision.capabilities ?? undefined);
+    if (activeCaptureSeqRef.current !== seq) return;
+
+    if (res.status === 'ok') {
+      const topChip = res.chips[0] ?? null;
+      let initialDrafts: ConfirmDraftItem[] = [];
+      if (topChip?.kind === 'house_recipe' && topChip.recipe) {
+        initialDrafts = await expandHouseRecipeToDraftItems(db, topChip.recipe);
+      } else if (topChip?.kind === 'food' && topChip.food) {
+        initialDrafts = [createDraftItemFromFood(topChip.food, activeProfile.vessel_calibration)];
+      }
+      if (activeCaptureSeqRef.current !== seq) return;
+
+      setDraftItems((prev) => (prev.length === 0 ? initialDrafts : prev));
+      setPlateSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              analyzing: false,
+              chips: res.chips,
+              selectedChipId: prev.userEdited ? prev.selectedChipId : (topChip?.id ?? null),
+              statusMessage:
+                res.chips.length === 0
+                  ? 'No close catalog match found — search or add a dish below.'
+                  : null,
+              backend: res.backend,
+              durationMs: res.durationMs,
+              hasEmbedding: res.embedding !== null,
+              needsDownload: false,
+              embedding: res.embedding,
+            }
+          : null,
+      );
+      return;
+    }
+
+    setPlateSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            analyzing: false,
+            chips: [],
+            statusMessage: res.message ?? 'Search or add dishes manually below.',
+            needsDownload: res.status === 'not_downloaded',
+            hasEmbedding: false,
+            embedding: null,
+          }
+        : null,
+    );
+  }
+
   async function handleLogMeal() {
     if (!activeProfile || !verdict) return;
     const record = createMealLogFromVerdict({
@@ -176,6 +304,7 @@ export function App() {
     });
     await db.meal_logs.put(record);
     setDraftItems([]);
+    clearPlateSession();
     setRoute({ name: 'home' });
     setStatusNotice(`Logged to ${activeProfile.name}'s ${activeSlot}.`);
     await refreshHomeData();
@@ -192,6 +321,7 @@ export function App() {
         <CameraViewfinder
           profile={activeProfile}
           topRecipe={houseRecipes[0] ?? null}
+          vision={vision}
           onBackHome={() => setRoute({ name: 'home' })}
           onOpenProfileSwitcher={() => setSwitcherOpen(true)}
           onOpenFreshnessNotice={() => {
@@ -202,20 +332,24 @@ export function App() {
           onOpenSearch={(initialQuery) => {
             setActiveSlot(guessCurrentMealSlot());
             setDraftItems([]);
+            clearPlateSession();
             setRoute({ name: 'search', initialQuery });
           }}
           onQuickUseRecipe={(recipe) => {
             setActiveSlot(guessCurrentMealSlot());
             setDraftItems([]);
+            clearPlateSession();
             void handleSelectHouseRecipe(recipe);
           }}
           onBarcodeFoodFound={handleBarcodeFoodFound}
+          onPlateCaptured={(image) => void handlePlateCaptured(image)}
         />
       ) : route.name === 'settings' ? (
         <SettingsScreen
           profile={activeProfile}
           launchToCamera={launchToCamera}
           seeder={seeder}
+          vision={vision}
           onToggleLaunchToCamera={handleToggleLaunchToCamera}
           onUpdateProfile={profilesState.saveProfile}
           onEditProfileFull={() =>
@@ -246,7 +380,13 @@ export function App() {
           mealSlot={activeSlot}
           items={draftItems}
           vessel={activeProfile.vessel_calibration}
-          onUpdateUnit={(draftId, nextUnit: HouseholdUnit) =>
+          visionSession={plateSession}
+          visionDownloading={vision.downloading}
+          visionDownloadPct={vision.progressPct}
+          onSelectVisionChip={(chip) => void applyVisionChipToDraft(chip)}
+          onDownloadVision={() => void vision.downloadNow()}
+          onUpdateUnit={(draftId, nextUnit: HouseholdUnit) => {
+            setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) =>
               prev.map((item) => {
                 if (item.draft_id !== draftId) return item;
@@ -269,46 +409,50 @@ export function App() {
                   custom_grams_per_unit: isWeight ? undefined : converted.gramsPerUnit,
                 };
               }),
-            )
-          }
-          onUpdateQty={(draftId, nextQty) =>
+            );
+          }}
+          onUpdateQty={(draftId, nextQty) => {
+            setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) =>
               prev.map((item) => (item.draft_id === draftId ? { ...item, qty: nextQty } : item)),
-            )
-          }
-          onUpdateOil={(draftId, nextOil: OilLevel) =>
+            );
+          }}
+          onUpdateOil={(draftId, nextOil: OilLevel) => {
+            setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) =>
               prev.map((item) =>
                 item.draft_id === draftId
                   ? { ...item, oil_level: nextOil, oil_tsp_override: undefined }
                   : item,
               ),
-            )
-          }
-          onUpdateOilTspOverride={(draftId, nextTsp: number) =>
+            );
+          }}
+          onUpdateOilTspOverride={(draftId, nextTsp: number) => {
+            setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) =>
               prev.map((item) =>
                 item.draft_id === draftId
                   ? { ...item, oil_level: 'normal', oil_tsp_override: nextTsp }
                   : item,
               ),
-            )
-          }
+            );
+          }}
           onRemoveItem={(draftId) => {
             setDraftItems((prev) => {
               const next = prev.filter((item) => item.draft_id !== draftId);
-              if (next.length === 0) setRoute({ name: 'home' });
+              if (next.length === 0 && !plateSession) setRoute({ name: 'home' });
               return next;
             });
           }}
           onAddMore={() => setRoute({ name: 'search' })}
           onSaveCombo={async (name) => {
-            await saveDraftAsHouseRecipe(db, name, draftItems);
+            await saveDraftAsHouseRecipe(db, name, draftItems, plateSession?.embedding ?? null);
             await refreshHomeData();
           }}
           onSeeVerdict={() => setRoute({ name: 'verdict' })}
           onCancel={() => {
             setDraftItems([]);
+            clearPlateSession();
             setRoute({ name: 'home' });
           }}
         />
@@ -327,6 +471,9 @@ export function App() {
           todayLogs={todayLogs}
           houseRecipes={houseRecipes}
           seeder={seeder}
+          vision={vision}
+          visionBannerDismissed={visionBannerDismissed}
+          onDismissVisionBanner={() => setVisionBannerDismissed(true)}
           activeTab={activeTab}
           statusNotice={statusNotice}
           onSelectTab={(tab) => {

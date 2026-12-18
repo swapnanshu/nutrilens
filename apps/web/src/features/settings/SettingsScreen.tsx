@@ -1,14 +1,17 @@
 import { useRef, useState } from 'react';
 import type { MealSplits, ProfileRecord } from '@nutrilens/shared';
 import { ArrowLeftIcon, ShieldIcon } from '../../components/Icons.js';
+import { ProgressMeter } from '../../components/ProgressMeter.js';
 import { SlidingGlassTrack } from '../../components/SlidingGlassTrack.js';
 import { db } from '../../db/schema.js';
 import type { CatalogSeederState } from '../../db/useCatalogSeeder.js';
+import type { VisionModelState } from '../vision-t2/useVisionModel.js';
 
 export interface SettingsScreenProps {
   profile: ProfileRecord;
   launchToCamera: boolean;
   seeder: CatalogSeederState;
+  vision: VisionModelState;
   onToggleLaunchToCamera: (next: boolean) => Promise<void>;
   onUpdateProfile: (next: ProfileRecord) => Promise<void>;
   onEditProfileFull: () => void;
@@ -41,6 +44,7 @@ export function SettingsScreen({
   profile,
   launchToCamera,
   seeder,
+  vision,
   onToggleLaunchToCamera,
   onUpdateProfile,
   onEditProfileFull,
@@ -268,16 +272,85 @@ export function SettingsScreen({
         </div>
       </section>
 
-      {/* Card 3: AI & Offline (Read-only M2/M3 milestones status) */}
-      <section className="nl-card stack-sm">
+      {/* Card 3: AI & Offline Vision */}
+      <section className="nl-card stack-md">
         <h2 className="nl-heading section-subhead">AI &amp; Offline Vision</h2>
-        <div className="settings-row">
-          <div className="stack-xs">
-            <span className="hit-title">Offline Vision (SigLIP)</span>
-            <span className="field-note">Wi-Fi lazy download &amp; few-shot combos</span>
+        <div className="stack-sm">
+          <div className="settings-row">
+            <div className="stack-xs">
+              <span className="hit-title">Offline Vision (SigLIP)</span>
+              <span className="field-note">
+                ~100 MB quantized encoder · runs 100% offline for single dishes &amp; saved House
+                Recipes
+              </span>
+            </div>
+            <span
+              className={
+                vision.capabilities?.lowRam
+                  ? 'nl-pill nl-pill-saffron'
+                  : vision.downloaded
+                    ? 'nl-pill nl-pill-emerald'
+                    : 'nl-pill'
+              }
+            >
+              {vision.capabilities?.lowRam
+                ? 'Low-RAM (<4 GB)'
+                : vision.downloaded
+                  ? `Ready (${vision.activeBackend === 'webgpu' ? 'WebGPU' : 'WASM'})`
+                  : 'Not downloaded'}
+            </span>
           </div>
-          <span className="nl-pill">M2</span>
+
+          {vision.capabilities?.lowRam ? (
+            <p className="field-note">
+              {vision.capabilities.reason ??
+                'On-device SigLIP is skipped on <4 GB RAM devices to prevent crashes. Use instant offline alias search and barcodes.'}
+            </p>
+          ) : vision.downloading ? (
+            <div className="stack-xs" aria-live="polite">
+              <div className="row-between">
+                <span className="field-note">{vision.progressLabel ?? 'Downloading…'}</span>
+                <span className="nl-pill tnum">{vision.progressPct}%</span>
+              </div>
+              <ProgressMeter
+                value={vision.progressPct}
+                max={100}
+                label="SigLIP model download progress"
+                tone="emerald"
+              />
+            </div>
+          ) : vision.downloaded ? (
+            <button
+              type="button"
+              className="nl-btn-glass"
+              onClick={() => void vision.clearCache()}
+            >
+              Clear Cached SigLIP Model
+            </button>
+          ) : (
+            <div className="stack-xs">
+              {vision.capabilities?.isMeteredOrSaveData ? (
+                <span className="nl-pill nl-pill-saffron">
+                  Metered / cellular connection detected — Wi-Fi recommended
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="nl-btn-primary"
+                onClick={() => void vision.downloadNow()}
+              >
+                Download on Wi-Fi (~100 MB)
+              </button>
+            </div>
+          )}
+
+          {vision.error ? (
+            <p className="nl-pill nl-pill-coral" role="alert">
+              {vision.error}
+            </p>
+          ) : null}
         </div>
+
         <div className="settings-row">
           <div className="stack-xs">
             <span className="hit-title">Family Relay Token &amp; BYOK Gemini</span>

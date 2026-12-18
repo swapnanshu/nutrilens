@@ -53,8 +53,8 @@ export interface SiglipIndexMetadata {
 
 /**
  * Generates Float16 binary matrix + metadata index for core-in.json.gz.
- * Supports --dry-run (unit-normalized deterministic placeholder vectors) for offline pipeline testing
- * before full SigLIP model weight generation in M2.
+ * Supports --dry-run (unit-normalized deterministic placeholder vectors) or live
+ * SigLIP text encoding via @huggingface/transformers.
  */
 export function generateSiglipTextMatrix(options: {
   coreGzPath: string;
@@ -89,7 +89,7 @@ export function generateSiglipTextMatrix(options: {
       }
     } else {
       throw new Error(
-        'Live SigLIP text embedding generation requires @huggingface/transformers model weights (scheduled for M2 / full ETL run). Pass --dry-run for offline layout verification.',
+        'Use generateSiglipTextMatrixLive() for async @huggingface/transformers text encoding.',
       );
     }
   }
@@ -113,6 +113,89 @@ export function generateSiglipTextMatrix(options: {
   return { binPath, metaPath, meta };
 }
 
+/**
+ * Generates real L2-normalized Float16 SigLIP text embeddings using @huggingface/transformers.
+ */
+export async function generateSiglipTextMatrixLive(options: {
+  coreGzPath: string;
+  outDir: string;
+  modelId?: string;
+  batchSize?: number;
+}): Promise<{ binPath: string; metaPath: string; meta: SiglipIndexMetadata }> {
+  const {
+    coreGzPath,
+    outDir,
+    modelId = 'Xenova/siglip-base-patch16-224',
+    batchSize = 32,
+  } = options;
+
+  if (!existsSync(coreGzPath)) {
+    throw new Error(`Core catalog not found at ${coreGzPath}. Run build-catalog first.`);
+  }
+
+  const { AutoTokenizer, SiglipTextModel } = await import('@huggingface/transformers');
+  const tokenizer = await AutoTokenizer.from_pretrained(modelId);
+  const textModel = await SiglipTextModel.from_pretrained(modelId, { dtype: 'q8' });
+
+  const rawJson = gunzipSync(readFileSync(coreGzPath)).toString('utf8');
+  const foods = JSON.parse(rawJson) as FoodRecord[];
+
+  const dim = SIGLIP_DEFAULT_DIM;
+  const uint16Matrix = new Uint16Array(foods.length * dim);
+  const items: SiglipIndexMetadata['items'] = foods.map((food, idx) => ({
+    idx,
+    food_id: food.id,
+    prompt: buildSiglipTextPrompt(food),
+  }));
+
+  for (let start = 0; start < items.length; start += batchSize) {
+    const slice = items.slice(start, start + batchSize);
+    const prompts = slice.map((s) => s.prompt);
+    const inputs = tokenizer(prompts, { padding: 'max_length', truncation: true });
+    const outputs = (await textModel(inputs)) as {
+      pooler_output: { data: Float32Array; dims: number[] };
+    };
+    const data = outputs.pooler_output.data;
+    const outDim = outputs.pooler_output.dims[1] ?? dim;
+
+    for (let i = 0; i < slice.length; i++) {
+      const rowIdx = start + i;
+      const srcBase = i * outDim;
+      let sumSq = 0;
+      for (let d = 0; d < outDim; d++) {
+        const v = data[srcBase + d] ?? 0;
+        sumSq += v * v;
+      }
+      const invNorm = sumSq > 1e-12 ? 1 / Math.sqrt(sumSq) : 0;
+      const dstBase = rowIdx * dim;
+      for (let d = 0; d < dim; d++) {
+        uint16Matrix[dstBase + d] = float32ToFloat16((data[srcBase + d] ?? 0) * invNorm);
+      }
+    }
+    if ((start / batchSize) % 10 === 0 || start + batchSize >= items.length) {
+      console.log(`Encoded ${Math.min(start + batchSize, items.length)} / ${items.length} dishes`);
+    }
+  }
+
+  mkdirSync(outDir, { recursive: true });
+  const binPath = resolve(outDir, 'siglip-text.f16.bin');
+  const metaPath = resolve(outDir, 'siglip-text.meta.json');
+
+  writeFileSync(binPath, Buffer.from(uint16Matrix.buffer));
+
+  const meta: SiglipIndexMetadata = {
+    model: modelId,
+    dim,
+    count: foods.length,
+    dtype: 'float16',
+    dry_run: false,
+    items,
+  };
+  writeFileSync(metaPath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+
+  return { binPath, metaPath, meta };
+}
+
 const isDirectExecution =
   process.argv[1] !== undefined &&
   resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
@@ -121,13 +204,23 @@ if (isDirectExecution) {
   const thisDir = dirname(fileURLToPath(import.meta.url));
   const outDir = resolve(thisDir, '../out');
   const dryRun = process.argv.includes('--dry-run');
-  const res = generateSiglipTextMatrix({
-    coreGzPath: resolve(outDir, 'core-in.json.gz'),
-    outDir,
-    dryRun,
-  });
-  console.log(
-    `Generated SigLIP text matrix (${res.meta.dry_run ? 'dry-run' : 'live'}): ` +
-      `${res.meta.count} x ${res.meta.dim} float16 -> ${res.binPath}`,
-  );
+  if (dryRun) {
+    const res = generateSiglipTextMatrix({
+      coreGzPath: resolve(outDir, 'core-in.json.gz'),
+      outDir,
+      dryRun: true,
+    });
+    console.log(
+      `Generated SigLIP text matrix (dry-run): ${res.meta.count} x ${res.meta.dim} float16 -> ${res.binPath}`,
+    );
+  } else {
+    void generateSiglipTextMatrixLive({
+      coreGzPath: resolve(outDir, 'core-in.json.gz'),
+      outDir,
+    }).then((res) => {
+      console.log(
+        `Generated SigLIP text matrix (live): ${res.meta.count} x ${res.meta.dim} float16 -> ${res.binPath}`,
+      );
+    });
+  }
 }

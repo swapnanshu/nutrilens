@@ -17,11 +17,30 @@ import {
 import { SlidingGlassTrack } from '../../components/SlidingGlassTrack.js';
 import { MEAL_SLOT_LABELS } from '../../lib/date.js';
 import type { ConfirmDraftItem } from '../recipes/recipeHelpers.js';
+import type { VisionBackend } from '../vision-t2/deviceCapabilities.js';
+import type { VisionCandidateChip } from '../vision-t2/siglipRanking.js';
+
+export interface ConfirmPlateVisionSession {
+  previewUrl: string;
+  analyzing: boolean;
+  chips: readonly VisionCandidateChip[];
+  selectedChipId: string | null;
+  statusMessage: string | null;
+  backend: VisionBackend | null;
+  durationMs: number | null;
+  hasEmbedding: boolean;
+  needsDownload: boolean;
+}
 
 export interface ConfirmSheetProps {
   mealSlot: MealSlot;
   items: readonly ConfirmDraftItem[];
   vessel: VesselCalibration;
+  visionSession?: ConfirmPlateVisionSession | null;
+  visionDownloading?: boolean;
+  visionDownloadPct?: number;
+  onSelectVisionChip?: (chip: VisionCandidateChip) => void;
+  onDownloadVision?: () => void;
   onUpdateUnit: (draftId: string, nextUnit: HouseholdUnit) => void;
   onUpdateQty: (draftId: string, nextQty: number) => void;
   onUpdateOil: (draftId: string, nextOil: OilLevel) => void;
@@ -51,6 +70,11 @@ export function ConfirmSheet({
   mealSlot,
   items,
   vessel,
+  visionSession,
+  visionDownloading = false,
+  visionDownloadPct = 0,
+  onSelectVisionChip,
+  onDownloadVision,
   onUpdateUnit,
   onUpdateQty,
   onUpdateOil,
@@ -88,9 +112,32 @@ export function ConfirmSheet({
   return (
     <main className="app-shell confirm-shell">
       <header className="top-bar">
-        <div className="stack-xs">
-          <h1 className="nl-heading">Confirm Plate</h1>
-          <span className="nl-pill">{MEAL_SLOT_LABELS[mealSlot]} · Adaptive portions</span>
+        <div className="row-compact">
+          {visionSession?.previewUrl ? (
+            <img
+              src={visionSession.previewUrl}
+              alt="Captured plate preview"
+              className="plate-thumb"
+              width={48}
+              height={48}
+            />
+          ) : null}
+          <div className="stack-xs">
+            <h1 className="nl-heading">Confirm Plate</h1>
+            <div className="hit-meta-row">
+              <span className="nl-pill">{MEAL_SLOT_LABELS[mealSlot]} · Adaptive portions</span>
+              {visionSession?.analyzing ? (
+                <span className="nl-pill nl-pill-saffron" aria-live="polite">
+                  Analyzing on-device…
+                </span>
+              ) : visionSession?.durationMs !== null && visionSession?.durationMs !== undefined ? (
+                <span className="nl-pill nl-pill-emerald tnum">
+                  SigLIP ({visionSession.backend === 'webgpu' ? 'WebGPU' : 'WASM'}) ·{' '}
+                  {visionSession.durationMs} ms
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
         <button
           type="button"
@@ -101,6 +148,58 @@ export function ConfirmSheet({
           <CloseIcon />
         </button>
       </header>
+
+      {visionSession && visionSession.chips.length > 0 ? (
+        <section className="stack-xs" aria-label="On-device Top-5 dish suggestions">
+          <span className="field-label">Top-5 On-Device Matches (1-tap swap)</span>
+          <div className="vision-chip-strip" role="list">
+            {visionSession.chips.map((chip) => {
+              const selected = visionSession.selectedChipId === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  role="listitem"
+                  className={
+                    selected ? 'vision-chip vision-chip-active' : 'vision-chip'
+                  }
+                  onClick={() => onSelectVisionChip?.(chip)}
+                >
+                  {chip.kind === 'house_recipe' ? (
+                    <StarIcon className="inline-star" />
+                  ) : null}
+                  <span>{chip.label}</span>
+                  <span className="vision-chip-tag">
+                    {chip.kind === 'house_recipe'
+                      ? 'Combo'
+                      : chip.food?.state === 'raw'
+                        ? 'Raw'
+                        : 'Cooked'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {visionSession?.statusMessage ? (
+        <section className="nl-card stack-sm" aria-live="polite">
+          <p className="field-note">{visionSession.statusMessage}</p>
+          {visionSession.needsDownload && onDownloadVision ? (
+            <button
+              type="button"
+              className="nl-btn-glass"
+              disabled={visionDownloading}
+              onClick={onDownloadVision}
+            >
+              {visionDownloading
+                ? `Downloading SigLIP (${visionDownloadPct}%)…`
+                : 'Download Offline Vision (~100 MB on Wi-Fi)'}
+            </button>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="stack-md">
         {items.map((item) => {
@@ -297,6 +396,12 @@ export function ConfirmSheet({
                 maxLength={60}
               />
             </label>
+            {visionSession?.hasEmbedding ? (
+              <p className="field-note">
+                Saves this photo&apos;s SigLIP vector locally for 1-tap few-shot recognition next
+                time (raw photo is never stored).
+              </p>
+            ) : null}
             <div className="sheet-actions">
               <button
                 type="button"

@@ -5,6 +5,16 @@ import { resolve } from 'node:path';
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'strip-unused-ort-asyncify-wasm',
+      generateBundle(_options, bundle) {
+        for (const key of Object.keys(bundle)) {
+          if (key.includes('ort-wasm-simd-threaded.asyncify') && key.endsWith('.wasm')) {
+            delete bundle[key];
+          }
+        }
+      },
+    },
     react(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -36,6 +46,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
+        globIgnores: ['wasm/ort/**', 'assets/ort-wasm-*'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
@@ -46,6 +57,28 @@ export default defineConfig({
               cacheName: 'nutrilens-catalog-v1',
               expiration: {
                 maxEntries: 16,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+            },
+          },
+          {
+            urlPattern: /\/wasm\/ort\/.*\.(wasm|mjs)$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'nutrilens-ort-wasm-v1',
+              expiration: {
+                maxEntries: 8,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/(huggingface\.co|cdn-lfs-us-1\.hf\.co)\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'nutrilens-siglip-weights-v1',
+              expiration: {
+                maxEntries: 32,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
               },
             },
@@ -95,7 +128,11 @@ export default defineConfig({
           if (id.includes('/features/backup/')) {
             return 'crypto-backup';
           }
-          if (id.includes('@huggingface/transformers') || id.includes('onnxruntime-web')) {
+          if (
+            id.includes('@huggingface/transformers') ||
+            id.includes('onnxruntime-web') ||
+            id.includes('/features/vision-t2/siglipEngine')
+          ) {
             return 'vision-ondevice';
           }
           return undefined;

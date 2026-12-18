@@ -78,6 +78,7 @@ export async function saveDraftAsHouseRecipe(
   db: NutriLensDB,
   name: string,
   draftItems: readonly ConfirmDraftItem[],
+  imageEmbedding?: Float32Array | null,
 ): Promise<HouseRecipeRecord> {
   const trimmed = name.trim();
   if (!trimmed) {
@@ -108,6 +109,7 @@ export async function saveDraftAsHouseRecipe(
     })),
     default_oil_level: draftItems[0]?.oil_level ?? 'normal',
     diet_tags: Array.from(dietTagSet),
+    image_embedding: imageEmbedding ? new Float32Array(imageEmbedding) : undefined,
     usage_count: 1,
     updated_at: Date.now(),
   };

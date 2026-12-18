@@ -9,20 +9,28 @@ import {
   StarIcon,
 } from '../../components/Icons.js';
 import { db } from '../../db/schema.js';
+import {
+  preparePlateImageFromBlob,
+  preparePlateImageFromVideo,
+  type PreparedPlateImage,
+} from '../../lib/imagePrep.js';
 import { lookupBarcode } from '../barcode/barcodeLookup.js';
 import { getBarcodeDetector, hasNativeBarcodeDetector } from '../barcode/barcodeScanner.js';
 import { QuickLabelModal } from '../barcode/QuickLabelModal.js';
 import { useSpeechSearch } from '../search/useSpeechSearch.js';
+import type { VisionModelState } from '../vision-t2/useVisionModel.js';
 
 export interface CameraViewfinderProps {
   profile: ProfileRecord;
   topRecipe: HouseRecipeRecord | null;
+  vision: VisionModelState;
   onBackHome: () => void;
   onOpenProfileSwitcher: () => void;
   onOpenFreshnessNotice: () => void;
   onOpenSearch: (initialQuery?: string) => void;
   onQuickUseRecipe: (recipe: HouseRecipeRecord) => void;
   onBarcodeFoodFound: (food: FoodRecord) => void;
+  onPlateCaptured: (image: PreparedPlateImage) => void;
 }
 
 type CameraStatus = 'initializing' | 'live' | 'denied' | 'unavailable';
@@ -30,14 +38,17 @@ type CameraStatus = 'initializing' | 'live' | 'denied' | 'unavailable';
 export function CameraViewfinder({
   profile,
   topRecipe,
+  vision,
   onBackHome,
   onOpenProfileSwitcher,
   onOpenFreshnessNotice,
   onOpenSearch,
   onQuickUseRecipe,
   onBarcodeFoodFound,
+  onPlateCaptured,
 }: CameraViewfinderProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const busyBarcodeRef = useRef(false);
   const lastCodeRef = useRef<string | null>(null);
 
@@ -49,6 +60,7 @@ export function CameraViewfinder({
   const [manualCode, setManualCode] = useState('');
   const [quickLabelBarcode, setQuickLabelBarcode] = useState<string | null>(null);
   const [shutterHint, setShutterHint] = useState<string | null>(null);
+  const [capturing, setCapturing] = useState(false);
 
   const speech = useSpeechSearch((transcript) => {
     onOpenSearch(transcript);
@@ -154,6 +166,52 @@ export function CameraViewfinder({
     await handleResolvedBarcode(manualCode.trim());
   }
 
+  async function handleShutterCapture() {
+    if (capturing) return;
+    setShutterHint(null);
+
+    if (cameraStatus !== 'live' || !videoRef.current || videoRef.current.readyState < 2) {
+      photoInputRef.current?.click();
+      return;
+    }
+
+    setCapturing(true);
+    try {
+      const prepared = await preparePlateImageFromVideo(videoRef.current);
+      onPlateCaptured(prepared);
+    } catch (err) {
+      setShutterHint(
+        err instanceof Error ? err.message : 'Could not capture frame. Try photo upload or Search.',
+      );
+    } finally {
+      setCapturing(false);
+    }
+  }
+
+  async function handleFileSelected(file: File | undefined) {
+    if (!file || capturing) return;
+    setShutterHint(null);
+    setCapturing(true);
+    try {
+      const prepared = await preparePlateImageFromBlob(file);
+      onPlateCaptured(prepared);
+    } catch (err) {
+      setShutterHint(
+        err instanceof Error ? err.message : 'Could not decode image. Try another photo.',
+      );
+    } finally {
+      setCapturing(false);
+    }
+  }
+
+  const visionBadge = vision.capabilities?.lowRam
+    ? 'Tier 1 Search (<4 GB)'
+    : vision.downloading
+      ? `SigLIP ${vision.progressPct}%`
+      : vision.downloaded
+        ? `SigLIP (${vision.activeBackend === 'webgpu' ? 'WebGPU' : 'WASM'})`
+        : 'SigLIP not downloaded';
+
   return (
     <main className="camera-shell">
       <div className="camera-stage">
@@ -196,6 +254,14 @@ export function CameraViewfinder({
                   Lookup
                 </button>
               </div>
+
+              <button
+                type="button"
+                className="nl-btn-glass"
+                onClick={() => photoInputRef.current?.click()}
+              >
+                Upload Plate Photo (EXIF stripped)
+              </button>
             </div>
           </div>
         )}
@@ -296,17 +362,38 @@ export function CameraViewfinder({
               type="button"
               className="camera-shutter-btn"
               aria-label="Capture plate photo"
-              onClick={() =>
-                setShutterHint(
-                  'On-device SigLIP & cloud thali photo recognition arrive in M2/M3. Point at a barcode or tap Search below.',
-                )
-              }
+              disabled={capturing}
+              onClick={() => void handleShutterCapture()}
             >
               <span className="camera-shutter-inner" />
             </button>
 
-            <span className="icon-spacer" aria-hidden="true" />
+            <button
+              type="button"
+              className="nl-pill hud-pill touch-target"
+              aria-label="Choose plate photo from gallery"
+              onClick={() => photoInputRef.current?.click()}
+            >
+              Gallery
+            </button>
           </div>
+
+          <p className="field-note text-center tnum" aria-live="polite">
+            {visionBadge}
+          </p>
+
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            aria-label="Select plate photo"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              void handleFileSelected(file);
+            }}
+          />
 
           <div className="camera-search-row">
             <button

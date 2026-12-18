@@ -69,4 +69,16 @@ describe('M1A CSP, Zero-CDN, and Safety Copy Guardrails', () => {
     expect(headers).toContain('Referrer-Policy: no-referrer');
     expect(headers).toContain('Permissions-Policy: camera=(self), microphone=(self), geolocation=()');
   });
+
+  it('keeps @huggingface/transformers strictly inside the lazy siglipEngine boundary', () => {
+    const files = collectFiles(join(WEB_ROOT, 'src'), ['.ts', '.tsx']);
+    for (const file of files) {
+      if (file.endsWith('siglipEngine.ts')) continue;
+      const content = readFileSync(file, 'utf-8');
+      expect(
+        content,
+        `Static @huggingface/transformers import outside siglipEngine.ts in ${file}`,
+      ).not.toMatch(/from\s+['"]@huggingface\/transformers['"]/);
+    }
+  });
 });

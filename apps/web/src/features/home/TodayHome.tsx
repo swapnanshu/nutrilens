@@ -19,12 +19,16 @@ import { ProgressMeter } from '../../components/ProgressMeter.js';
 import type { CatalogSeederState } from '../../db/useCatalogSeeder.js';
 import { ALL_MEAL_SLOTS, formatRange, MEAL_SLOT_LABELS } from '../../lib/date.js';
 import { sumDailyLoggedMacros } from '../verdict/verdictEngine.js';
+import type { VisionModelState } from '../vision-t2/useVisionModel.js';
 
 export interface TodayHomeProps {
   profile: ProfileRecord;
   todayLogs: readonly MealLogRecord[];
   houseRecipes: readonly HouseRecipeRecord[];
   seeder: CatalogSeederState;
+  vision: VisionModelState;
+  visionBannerDismissed: boolean;
+  onDismissVisionBanner: () => void;
   activeTab: DockTab;
   statusNotice: string | null;
   onSelectTab: (tab: DockTab) => void;
@@ -42,6 +46,9 @@ export function TodayHome({
   todayLogs,
   houseRecipes,
   seeder,
+  vision,
+  visionBannerDismissed,
+  onDismissVisionBanner,
   activeTab,
   statusNotice,
   onSelectTab,
@@ -112,6 +119,54 @@ export function TodayHome({
             On iOS Safari, tap Share → Add to Home Screen so offline logs stay protected from 7-day
             eviction.
           </p>
+        </section>
+      ) : null}
+
+      {vision.capabilities?.eligibleForSiglip && !vision.downloaded && !visionBannerDismissed ? (
+        <section className="nl-card stack-sm" aria-label="Offline vision Wi-Fi download prompt">
+          <div className="row-between">
+            <span className="nl-pill nl-pill-emerald">Offline Photo Recognition</span>
+            {!vision.downloading ? (
+              <button
+                type="button"
+                className="text-link-btn"
+                onClick={onDismissVisionBanner}
+              >
+                Later
+              </button>
+            ) : null}
+          </div>
+          <p className="field-note">
+            Download the ~100 MB quantized SigLIP model on Wi-Fi for instant ≤1.5 s offline plate
+            chips and saved-combo recognition.
+          </p>
+          {vision.downloading ? (
+            <div className="stack-xs" aria-live="polite">
+              <div className="row-between">
+                <span className="field-note">{vision.progressLabel ?? 'Downloading…'}</span>
+                <span className="nl-pill tnum">{vision.progressPct}%</span>
+              </div>
+              <ProgressMeter
+                value={vision.progressPct}
+                max={100}
+                label="Offline vision download progress"
+                tone="emerald"
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="nl-btn-glass"
+              onClick={() => void vision.downloadNow()}
+            >
+              Download on Wi-Fi (~100 MB)
+            </button>
+          )}
+          {vision.error ? (
+            <p className="nl-pill nl-pill-coral" role="alert">
+              {vision.error}
+            </p>
+          ) : null}
         </section>
       ) : null}
 
