@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   convertUnitQuantity,
   resolveFoodPortionProfile,
@@ -13,6 +13,7 @@ import {
 import type { DockTab } from './components/BottomDock.js';
 import { db } from './db/schema.js';
 import { useCatalogSeeder } from './db/useCatalogSeeder.js';
+import { CameraViewfinder } from './features/camera/CameraViewfinder.js';
 import { TodayHome } from './features/home/TodayHome.js';
 import { OnboardingFlow } from './features/onboarding/OnboardingFlow.js';
 import { ProfileSwitcherSheet } from './features/profiles/ProfileSwitcherSheet.js';
@@ -25,6 +26,7 @@ import {
   type ConfirmDraftItem,
 } from './features/recipes/recipeHelpers.js';
 import { SearchSheet } from './features/search/SearchSheet.js';
+import { SettingsScreen } from './features/settings/SettingsScreen.js';
 import { ConfirmSheet } from './features/verdict/ConfirmSheet.js';
 import {
   buildPreMealVerdict,
@@ -35,8 +37,10 @@ import { getTodayIso, guessCurrentMealSlot } from './lib/date.js';
 
 type RouteView =
   | { name: 'home' }
+  | { name: 'camera' }
+  | { name: 'settings' }
   | { name: 'onboarding'; editingProfile: ProfileRecord | null }
-  | { name: 'search' }
+  | { name: 'search'; initialQuery?: string }
   | { name: 'confirm' }
   | { name: 'verdict' };
 
@@ -50,12 +54,31 @@ export function App() {
   const [draftItems, setDraftItems] = useState<ConfirmDraftItem[]>([]);
   const [todayLogs, setTodayLogs] = useState<MealLogRecord[]>([]);
   const [houseRecipes, setHouseRecipes] = useState<HouseRecipeRecord[]>([]);
+  const [launchToCamera, setLaunchToCamera] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [manageRecipesOpen, setManageRecipesOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const bootLaunchAppliedRef = useRef(false);
 
   const todayIso = getTodayIso();
   const activeProfile = profilesState.activeProfile;
+
+  // Load launch_to_camera setting once on boot
+  useEffect(() => {
+    let cancelled = false;
+    void db.settings.get('launch_to_camera').then((setting) => {
+      if (cancelled) return;
+      const enabled = setting?.value === true;
+      setLaunchToCamera(enabled);
+      if (enabled && !bootLaunchAppliedRef.current) {
+        bootLaunchAppliedRef.current = true;
+        setRoute({ name: 'camera' });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const refreshHomeData = useCallback(async () => {
     const recipes = await db.house_recipes.orderBy('usage_count').reverse().toArray();
@@ -136,6 +159,12 @@ export function App() {
     setRoute({ name: 'confirm' });
   }
 
+  function handleBarcodeFoodFound(food: FoodRecord) {
+    setActiveSlot(guessCurrentMealSlot());
+    setDraftItems([createDraftItemFromFood(food, activeProfile?.vessel_calibration)]);
+    setRoute({ name: 'verdict' });
+  }
+
   async function handleLogMeal() {
     if (!activeProfile || !verdict) return;
     const record = createMealLogFromVerdict({
@@ -152,14 +181,62 @@ export function App() {
     await refreshHomeData();
   }
 
+  async function handleToggleLaunchToCamera(next: boolean) {
+    setLaunchToCamera(next);
+    await db.settings.put({ key: 'launch_to_camera', value: next });
+  }
+
   return (
     <>
-      {route.name === 'search' ? (
+      {route.name === 'camera' ? (
+        <CameraViewfinder
+          profile={activeProfile}
+          topRecipe={houseRecipes[0] ?? null}
+          onBackHome={() => setRoute({ name: 'home' })}
+          onOpenProfileSwitcher={() => setSwitcherOpen(true)}
+          onOpenFreshnessNotice={() => {
+            setRoute({ name: 'home' });
+            setActiveTab('freshness');
+            setStatusNotice('Freshness & Leftover Timers arrive in M4.');
+          }}
+          onOpenSearch={(initialQuery) => {
+            setActiveSlot(guessCurrentMealSlot());
+            setDraftItems([]);
+            setRoute({ name: 'search', initialQuery });
+          }}
+          onQuickUseRecipe={(recipe) => {
+            setActiveSlot(guessCurrentMealSlot());
+            setDraftItems([]);
+            void handleSelectHouseRecipe(recipe);
+          }}
+          onBarcodeFoodFound={handleBarcodeFoodFound}
+        />
+      ) : route.name === 'settings' ? (
+        <SettingsScreen
+          profile={activeProfile}
+          launchToCamera={launchToCamera}
+          seeder={seeder}
+          onToggleLaunchToCamera={handleToggleLaunchToCamera}
+          onUpdateProfile={profilesState.saveProfile}
+          onEditProfileFull={() =>
+            setRoute({ name: 'onboarding', editingProfile: activeProfile })
+          }
+          onOpenManageRecipes={() => setManageRecipesOpen(true)}
+          onBackupRestored={async () => {
+            await profilesState.refresh();
+            await refreshHomeData();
+            const setting = await db.settings.get('launch_to_camera');
+            setLaunchToCamera(setting?.value === true);
+          }}
+          onBack={() => setRoute({ name: 'home' })}
+        />
+      ) : route.name === 'search' ? (
         <SearchSheet
           mealSlot={activeSlot}
           preferredCuisines={activeProfile.preferred_cuisines}
           vessel={activeProfile.vessel_calibration}
           existingDraftCount={draftItems.length}
+          initialQuery={route.initialQuery}
           onSelectFood={handleSelectFood}
           onSelectHouseRecipe={(recipe) => void handleSelectHouseRecipe(recipe)}
           onBack={() => setRoute(draftItems.length > 0 ? { name: 'confirm' } : { name: 'home' })}
@@ -261,7 +338,10 @@ export function App() {
             );
           }}
           onOpenProfileSwitcher={() => setSwitcherOpen(true)}
-          onOpenSettings={() => setStatusNotice('Settings & Encrypted Backup arrive in M1C.')}
+          onOpenSettings={() => {
+            setStatusNotice(null);
+            setRoute({ name: 'settings' });
+          }}
           onOpenSearchForSlot={(slot) => {
             setActiveSlot(slot);
             setDraftItems([]);
@@ -272,7 +352,7 @@ export function App() {
             setActiveSlot(guessCurrentMealSlot());
             setDraftItems([]);
             setStatusNotice(null);
-            setRoute({ name: 'search' });
+            setRoute({ name: 'camera' });
           }}
           onQuickUseRecipe={(recipe) => {
             setActiveSlot(guessCurrentMealSlot());

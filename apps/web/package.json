@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@nutrilens/shared": "*",
+    "barcode-detector": "^3.0.0",
     "dexie": "^4.0.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

@@ -92,6 +92,9 @@ export default defineConfig({
           if (id.includes('barcode-detector') || id.includes('zxing-wasm')) {
             return 'barcode-wasm';
           }
+          if (id.includes('/features/backup/')) {
+            return 'crypto-backup';
+          }
           if (id.includes('@huggingface/transformers') || id.includes('onnxruntime-web')) {
             return 'vision-ondevice';
           }

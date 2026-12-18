@@ -25,6 +25,7 @@ export interface SearchSheetProps {
   preferredCuisines: readonly string[];
   vessel: VesselCalibration;
   existingDraftCount: number;
+  initialQuery?: string;
   onSelectFood: (food: FoodRecord) => void;
   onSelectHouseRecipe: (recipe: HouseRecipeRecord) => void;
   onBack: () => void;
@@ -41,11 +42,12 @@ export function SearchSheet({
   preferredCuisines,
   vessel,
   existingDraftCount,
+  initialQuery = '',
   onSelectFood,
   onSelectHouseRecipe,
   onBack,
 }: SearchSheetProps) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [stateFilter, setStateFilter] = useState<'all' | FoodState>('all');
   const [hits, setHits] = useState<LocalSearchHit[]>([]);
   const [searching, setSearching] = useState(false);

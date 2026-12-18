@@ -651,3 +651,219 @@
   align-items: center;
   gap: 6px;
 }
+
+/* M1C: Live Camera Viewfinder, Barcode & Settings */
+.two-col-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.four-col-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.camera-shell {
+  position: relative;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 430px;
+  min-width: 360px;
+  margin: 0 auto;
+  background: #05070a;
+  overflow: hidden;
+}
+
+.camera-stage {
+  position: relative;
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.camera-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.camera-fallback {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 84px 16px 24px;
+}
+
+.camera-brackets {
+  position: absolute;
+  inset: 18% 12% 34% 12%;
+  border: 2px solid rgba(248, 250, 252, 0.28);
+  border-radius: 20px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.camera-top-hud {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: max(14px, env(safe-area-inset-top)) 16px 10px;
+}
+
+.hud-btn,
+.hud-pill {
+  background: var(--glass-bg-hud);
+}
+
+.camera-bottom-hud {
+  position: relative;
+  z-index: 5;
+  padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+  background: linear-gradient(to top, rgba(9, 12, 16, 0.92) 60%, rgba(9, 12, 16, 0));
+}
+
+.camera-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.barcode-input-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.shutter-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.camera-shutter-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: var(--radius-pill);
+  border: 3px solid var(--signal-emerald-text);
+  background: rgba(16, 185, 129, 0.24);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 28px rgba(16, 185, 129, 0.35);
+}
+
+.camera-shutter-inner {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-pill);
+  background: var(--signal-emerald);
+}
+
+.camera-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.camera-search-btn {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-hud);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+/* Settings Rows & Switch */
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.settings-action-row {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: var(--radius-row);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+.nl-switch {
+  position: relative;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 8px 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.nl-switch::before {
+  content: '';
+  width: 48px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.nl-switch-on::before {
+  background: var(--thumb-emerald-bg);
+  border-color: var(--thumb-emerald-border);
+}
+
+.nl-switch-knob {
+  position: absolute;
+  left: 7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform 200ms var(--ease-slide), background-color 180ms ease;
+}
+
+.nl-switch-on .nl-switch-knob {
+  transform: translateX(20px);
+  background: var(--signal-emerald-text);
+}
+
+.backup-panel {
+  padding: 12px;
+  border-radius: var(--radius-row);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+}
