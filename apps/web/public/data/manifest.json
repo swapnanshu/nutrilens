@@ -1,0 +1,21 @@
+{
+  "version": "2026-12-11",
+  "built_at": "2026-12-11T15:37:20.902Z",
+  "mode": "raw_files",
+  "counts": {
+    "core_total": 2473,
+    "core_cooked": 1030,
+    "core_raw": 1443,
+    "off_total": 15884
+  },
+  "bytes_gzipped": {
+    "core_in": 143178,
+    "off_in": 1055290,
+    "total": 1198468
+  },
+  "guardrails": {
+    "all_records_have_valid_state": true,
+    "unique_non_empty_barcodes": true,
+    "under_15mb_gzip_budget": true
+  }
+}

@@ -244,7 +244,7 @@ export const SettingKeySchema = z.enum([
   'siglip_downloaded',
   'catalog_version',
   'off_catalog_version',
-  'dark_mode',
+  'launch_to_camera',
 ]);
 export type SettingKey = z.infer<typeof SettingKeySchema>;
 

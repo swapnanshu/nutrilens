@@ -1,0 +1,395 @@
+/* Continuous Sliding Frosted-Glass Thumb (Zero Inline style=) */
+.glass-track {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+}
+
+.glass-track[data-stops='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.glass-track[data-stops='4'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.glass-track[data-stops='5'] {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.glass-thumb {
+  position: absolute;
+  inset-block: 4px;
+  left: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--thumb-neutral-bg);
+  border: 1px solid var(--thumb-neutral-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  transition: transform var(--dur-thumb) var(--ease-slide);
+}
+
+.glass-track[data-variant='emerald'] .glass-thumb {
+  background: var(--thumb-emerald-bg);
+  border-color: var(--thumb-emerald-border);
+}
+
+.glass-track[data-stops='3'] .glass-thumb {
+  width: calc((100% - 8px) / 3);
+}
+
+.glass-track[data-stops='4'] .glass-thumb {
+  width: calc((100% - 8px) / 4);
+}
+
+.glass-track[data-stops='5'] .glass-thumb {
+  width: calc((100% - 8px) / 5);
+}
+
+.glass-track[data-active-index='0'] .glass-thumb {
+  transform: translateX(0%);
+}
+
+.glass-track[data-active-index='1'] .glass-thumb {
+  transform: translateX(100%);
+}
+
+.glass-track[data-active-index='2'] .glass-thumb {
+  transform: translateX(200%);
+}
+
+.glass-track[data-active-index='3'] .glass-thumb {
+  transform: translateX(300%);
+}
+
+.glass-track[data-active-index='4'] .glass-thumb {
+  transform: translateX(400%);
+}
+
+.glass-stop {
+  position: relative;
+  z-index: 1;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 160ms ease;
+}
+
+.glass-stop[aria-checked='true'] {
+  color: var(--text-primary);
+}
+
+.glass-track[data-variant='emerald'] .glass-stop[aria-checked='true'] {
+  color: var(--signal-emerald-text);
+}
+
+/* Onboarding Step-to-Step Flow Animation */
+@keyframes stepEnterForward {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes stepEnterBack {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.step-pane[data-dir='forward'] {
+  animation: stepEnterForward var(--dur-step) var(--ease-slide) both;
+}
+
+.step-pane[data-dir='back'] {
+  animation: stepEnterBack var(--dur-step) var(--ease-slide) both;
+}
+
+.step-progress {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.step-progress-pill {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--border-card);
+  transition: background-color 220ms ease;
+}
+
+.step-progress[data-step='1'] .step-progress-pill:nth-child(1),
+.step-progress[data-step='2'] .step-progress-pill:nth-child(-n + 2),
+.step-progress[data-step='3'] .step-progress-pill:nth-child(-n + 3) {
+  background: var(--signal-emerald);
+}
+
+/* CSP-Safe Native Progress Meter */
+.nl-meter {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  display: block;
+}
+
+.nl-meter::-webkit-progress-bar {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-pill);
+}
+
+.nl-meter::-webkit-progress-value {
+  background: var(--signal-emerald);
+  border-radius: var(--radius-pill);
+  transition: width 240ms var(--ease-slide);
+}
+
+.nl-meter::-moz-progress-bar {
+  background: var(--signal-emerald);
+  border-radius: var(--radius-pill);
+}
+
+.nl-meter[data-tone='saffron']::-webkit-progress-value,
+.nl-meter[data-tone='saffron']::-moz-progress-bar {
+  background: var(--signal-saffron);
+}
+
+.nl-meter[data-tone='coral']::-webkit-progress-value,
+.nl-meter[data-tone='coral']::-moz-progress-bar {
+  background: var(--signal-coral);
+}
+
+/* SVG Macro Ring */
+.macro-ring-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.macro-ring-svg {
+  width: 96px;
+  height: 96px;
+  transform: rotate(-90deg);
+}
+
+.macro-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 8;
+}
+
+.macro-ring-fill {
+  fill: none;
+  stroke: var(--signal-emerald);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 280ms var(--ease-slide);
+}
+
+.macro-ring-fill[data-tone='saffron'] {
+  stroke: var(--signal-saffron);
+}
+
+.macro-ring-fill[data-tone='coral'] {
+  stroke: var(--signal-coral);
+}
+
+.macro-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.macro-ring-value {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.macro-ring-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* Symmetrical 3-Slot Floating Frosted-Glass Bottom Dock */
+.bottom-dock-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.bottom-dock {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 398px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 28px;
+  background: var(--glass-bg-hud);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+}
+
+.dock-item {
+  position: relative;
+  min-height: 48px;
+  min-width: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 18px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  transition: color 160ms ease;
+}
+
+.dock-item[aria-current='page'] {
+  color: var(--signal-emerald-text);
+}
+
+.scan-orb {
+  width: 58px;
+  height: 58px;
+  margin-top: -22px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(145deg, #10b981, #0f9d6e);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(52, 211, 153, 0.65);
+  box-shadow: 0 10px 26px rgba(16, 185, 129, 0.4);
+  transition: transform 140ms ease;
+}
+
+.scan-orb:active {
+  transform: scale(0.94);
+}
+
+.dock-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--signal-coral);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* M1A Shell Status Layout */
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.status-tile {
+  padding: 12px;
+  border-radius: var(--radius-row);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.status-tile-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.status-tile-val {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stack-md {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-thumb,
+  .step-pane,
+  .nl-meter::-webkit-progress-value,
+  .macro-ring-fill {
+    transition: none;
+    animation: none;
+  }
+}
