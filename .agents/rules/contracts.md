@@ -25,8 +25,24 @@ Both `/api/analyze-meal` and `/api/ocr-label` (and the BYOK Gemini adapter) vali
 // packages/shared/src/contracts/ai.ts
 import { z } from 'zod';
 
-export const HouseholdUnitSchema = z.enum(['katori', 'roti', 'ladle', 'tbsp', 'piece', 'g', 'ml']);
-export const OilLevelSchema = z.enum(['light', 'normal', 'rich']);
+export const AiPortionUnitSchema = z.enum(['katori', 'roti', 'ladle', 'tbsp', 'piece', 'g', 'ml']);
+export const HouseholdUnitSchema = z.enum([
+  'katori',
+  'roti',
+  'ladle',
+  'tbsp',
+  'tsp',
+  'piece',
+  'slice',
+  'cup',
+  'glass',
+  'plate',
+  'serving',
+  'g',
+  'ml',
+]);
+export const AiOilLevelSchema = z.enum(['light', 'normal', 'rich']);
+export const OilLevelSchema = z.enum(['none', 'light', 'normal', 'rich']);
 export const ConfidenceSchema = z.enum(['high', 'medium', 'low']);
 
 // Shared request payload: client resizes to <=512px max dim, strips EXIF via <canvas>, JPEG <=150 KB
@@ -42,9 +58,9 @@ export const DetectedDishSchema = z.object({
   name: z.string().min(1).max(80),
   canonical_hint: z.string().min(1).max(80),      // Matches local INDB/IFCT alias index
   components: z.array(z.string().max(40)).max(8),
-  portion_unit: HouseholdUnitSchema,
+  portion_unit: AiPortionUnitSchema,
   portion_qty: z.number().positive().max(20),
-  oil_level_guess: OilLevelSchema,
+  oil_level_guess: AiOilLevelSchema,
   is_restaurant_guess: z.boolean(),
   confidence: ConfidenceSchema,
 }).strict();
@@ -157,16 +173,24 @@ export interface DailyQuotaKV {
 - Actionable meal acceptance band (**±15% flexibility**): `[round(slot_target * 0.85), round(slot_target * 1.15)]`.
 - If meal midpoint exceeds `slot_target * 1.15`, compute reduction in calibrated household units (rounded to nearest `0.5` unit, e.g., *"skip ½ katori rice"* or *"1 fewer roti"*).
 
-### 3.3 Oil / Ghee Richness Deltas
-Standard vegetable oil / ghee energy density: **`1 tsp (5 ml) = 4.5 g fat = 40.5 kcal`**. Applied per cooked dish serving (`qty`) relative to database baseline (`normal`):
+### 3.3 Oil / Ghee Richness Deltas & Dynamic Food Portion Profiles
+Standard vegetable oil / ghee energy density: **`1 tsp (5 ml) = 4.5 g fat = 40.5 kcal`**. Applied deterministically according to the food's resolved fat mode (`packages/shared/src/math/portionProfiles.ts`):
+
+1. **`cooking_oil` mode** *(cooked Indian dishes with oil in recipe baseline: dal tadka, sabzi, poha, upma, paratha, dosa, biryani, curries)*:
 
 | `oil_level` | Delta per Serving (`tsp`) | Fat Delta (`g`) | Energy Delta (`kcal`) | Notes |
 |---|---:|---:|---:|---|
+| `none` | `-1.5` | `-6.75` | `-60.75` | Zero-oil / boiled / air-fried / dry-roasted; floor `fat_g >= 0` & `kcal >= 4*protein + 4*carbs` |
 | `light` | `-1.0` | `-4.5` | `-40.5` | Floor dish `fat_g >= 0` and `kcal >= 4*protein + 4*carbs` |
 | `normal` | `0.0` | `0.0` | `0.0` | Uses INDB/recipe baseline as-is |
 | `rich` (home) | `+1.5` | `+6.75` | `+60.75` | Typical extra tadka/ghee topping |
 | `rich` (restaurant) | `+2.0` | `+9.0` | `+81.0` | Applied when `is_restaurant_guess === true` |
-| `oil_tsp_override` | `(override - base)` | `delta * 4.5` | `delta * 40.5` | House Recipe explicit override |
+| `oil_tsp_override` | `(override - base)` | `delta * 4.5` | `delta * 40.5` | House Recipe or `optional_topping` explicit override |
+
+2. **`optional_topping` mode** *(foods eaten plain OR with brushed/spread butter/ghee/oil: sliced bread, toast, plain roti/phulka/bhakri, steamed rice, idli, dhokla, boiled egg, plain oats)*: defaults to `oil_tsp_override = 0` (`None`, `0 kcal` added), with 1-tap stops `0 | 0.5 | 1 | 2 tsp` (`base_oil_tsp = 0`).
+3. **`none` mode** *(beverages, curd/raita, raw fruits/vegetables, spreads/ghee/nuts, packaged biscuits/snacks/chocolates)*: oil/ghee control is hidden (`0` delta).
+
+**Dynamic Unit Resolution:** Each food is deterministically classified into a household archetype (`slice`, `roti`, `cup`, `glass`, `katori`, `ladle`, `plate`, `piece`, `tsp`, `tbsp`, `serving`, `g`, `ml`) with 2–4 valid unit options and weight-preserving unit conversion.
 
 ### 3.4 Multi-Item Uncertainty Range Aggregation Formula
 - **Confidence Base Variance (`v_i`):**

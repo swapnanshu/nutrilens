@@ -1,0 +1,310 @@
+import {
+  calculateMealNutrition,
+  computeMealSlotBudget,
+  computeProfileGuidance,
+  suggestPortionReduction,
+  type Confidence,
+  type FoodRecord,
+  type MealLogRecord,
+  type MealNutritionSummary,
+  type MealSlot,
+  type MealSlotBudget,
+  type PortionReductionSuggestion,
+  type ProfileGuidancePlan,
+  type ProfileRecord,
+} from '@nutrilens/shared';
+import { ALL_MEAL_SLOTS } from '../../lib/date.js';
+import type { ConfirmDraftItem } from '../recipes/recipeHelpers.js';
+
+export type FoodGroupCategory = 'veggies_fruit' | 'whole_grains' | 'dal_curd' | 'other';
+
+export interface QualitativePlateSummary {
+  veggies_fruit: number;
+  whole_grains: number;
+  dal_curd: number;
+  other: number;
+  chips: string[];
+}
+
+export interface VerdictResult {
+  guidance: ProfileGuidancePlan;
+  meal: MealNutritionSummary;
+  slotBudget: MealSlotBudget | null;
+  reduction: PortionReductionSuggestion | null;
+  confidence: Confidence;
+  sourceLabel: string;
+  hasPackagedItem: boolean;
+  headline: string;
+  qualitative: QualitativePlateSummary;
+  loggedTodayKcalMid: number;
+  loggedTodayProteinMid: number;
+  loggedTodayCarbsMid: number;
+  loggedTodayFibreMid: number;
+  loggedTodaySodiumMid: number;
+}
+
+const VEGGIE_REGEX =
+  /sabzi|bhaji|palak|spinach|tomato|onion|bhindi|okra|brinjal|cucumber|carrot|salad|fruit|apple|banana|mango|pomegranate|grapes|cauliflower|cabbage|gourd|methi|beans|peas|kobi|bhendi|vangi/i;
+const GRAIN_REGEX =
+  /roti|poli|chapati|phulka|bhakri|paratha|rice|bhaat|saadam|poha|pohe|upma|idli|dosa|khichdi|oats|millets|jowar|bajra|ragi|wheat|bread|pulao/i;
+const PROTEIN_REGEX =
+  /dal|amti|varan|sambar|rasam|chole|rajma|paneer|curd|dahi|yogurt|milk|egg|chicken|fish|mutton|sprouts|matki|moong|chana|tofu|soya|besan|usal/i;
+
+export function classifyFoodGroup(food: Pick<FoodRecord, 'name_en' | 'aliases'>): FoodGroupCategory {
+  const haystack = `${food.name_en} ${food.aliases.join(' ')}`;
+  if (PROTEIN_REGEX.test(haystack)) return 'dal_curd';
+  if (VEGGIE_REGEX.test(haystack)) return 'veggies_fruit';
+  if (GRAIN_REGEX.test(haystack)) return 'whole_grains';
+  return 'other';
+}
+
+export function buildQualitativePlateSummary(
+  draftItems: readonly ConfirmDraftItem[],
+): QualitativePlateSummary {
+  const counts = {
+    veggies_fruit: 0,
+    whole_grains: 0,
+    dal_curd: 0,
+    other: 0,
+  };
+
+  for (const item of draftItems) {
+    const group = classifyFoodGroup(item.food);
+    counts[group] += item.qty;
+  }
+
+  const chips: string[] = [];
+  if (counts.whole_grains > 0) chips.push(`${counts.whole_grains} Grain`);
+  if (counts.dal_curd > 0) chips.push(`${counts.dal_curd} Pulse/Protein`);
+  if (counts.veggies_fruit > 0) chips.push(`${counts.veggies_fruit} Veg/Fruit`);
+  if (counts.other > 0) chips.push(`${counts.other} Other`);
+
+  const firstItem = draftItems[0];
+  if (firstItem) {
+    if (firstItem.oil_tsp_override !== undefined) {
+      chips.push(
+        firstItem.oil_tsp_override === 0
+          ? 'No Added Fat'
+          : `+${firstItem.oil_tsp_override} tsp Fat`,
+      );
+    } else if (firstItem.oil_level === 'none') {
+      chips.push('Zero Oil');
+    } else if (firstItem.oil_level === 'light') {
+      chips.push('Light Oil');
+    } else if (firstItem.oil_level === 'rich') {
+      chips.push('Heavy Oil');
+    } else {
+      chips.push('Med Oil');
+    }
+  }
+
+  return { ...counts, chips };
+}
+
+function rangeMid(range: [number, number] | null): number {
+  if (!range) return 0;
+  return (range[0] + range[1]) / 2;
+}
+
+export function sumDailyLoggedMacros(logs: readonly MealLogRecord[]): {
+  kcalMid: number;
+  proteinMid: number;
+  carbsMid: number;
+  fibreMid: number;
+  sodiumMid: number;
+  loggedSlots: Set<MealSlot>;
+} {
+  let kcalMid = 0;
+  let proteinMid = 0;
+  let carbsMid = 0;
+  let fibreMid = 0;
+  let sodiumMid = 0;
+  const loggedSlots = new Set<MealSlot>();
+
+  for (const log of logs) {
+    loggedSlots.add(log.meal_slot);
+    for (const item of log.items) {
+      kcalMid += rangeMid(item.kcal_range);
+      proteinMid += rangeMid(item.protein_range);
+      carbsMid += rangeMid(item.carbs_range);
+      fibreMid += rangeMid(item.fibre_range);
+      sodiumMid += rangeMid(item.sodium_range);
+    }
+  }
+
+  return {
+    kcalMid: Math.round(kcalMid),
+    proteinMid: Math.round(proteinMid),
+    carbsMid: Math.round(carbsMid),
+    fibreMid: Math.round(fibreMid),
+    sodiumMid: Math.round(sodiumMid),
+    loggedSlots,
+  };
+}
+
+function inferConfidenceAndSource(draftItems: readonly ConfirmDraftItem[]): {
+  confidence: Confidence;
+  sourceLabel: string;
+  hasPackagedItem: boolean;
+} {
+  if (draftItems.length === 0) {
+    return { confidence: 'medium', sourceLabel: 'INDB 2024', hasPackagedItem: false };
+  }
+
+  const hasPackagedItem = draftItems.some(
+    (d) => d.food.source === 'off' || d.food.source === 'user_label',
+  );
+  const allPackaged = draftItems.every(
+    (d) => d.food.source === 'off' || d.food.source === 'user_label',
+  );
+  const allHouseRecipe = draftItems.every((d) => Boolean(d.from_house_recipe));
+
+  if (allPackaged) {
+    return { confidence: 'high', sourceLabel: 'Package Label', hasPackagedItem: true };
+  }
+  if (allHouseRecipe) {
+    return { confidence: 'medium', sourceLabel: 'House Recipe', hasPackagedItem };
+  }
+
+  const firstSource = draftItems[0]?.food.source;
+  const sourceLabel =
+    firstSource === 'ifct'
+      ? 'IFCT 2017'
+      : firstSource === 'usda'
+        ? 'USDA FDC'
+        : firstSource === 'off' || firstSource === 'user_label'
+          ? 'Package Label'
+          : 'INDB 2024';
+
+  const maxVar = Math.max(...draftItems.map((d) => d.food.variance_pct));
+  const confidence: Confidence = maxVar <= 0.12 ? 'high' : maxVar <= 0.25 ? 'medium' : 'low';
+  return { confidence, sourceLabel, hasPackagedItem };
+}
+
+export function buildPreMealVerdict(params: {
+  profile: ProfileRecord;
+  draftItems: readonly ConfirmDraftItem[];
+  todayLogs: readonly MealLogRecord[];
+  mealSlot: MealSlot;
+}): VerdictResult {
+  const { profile, draftItems, todayLogs, mealSlot } = params;
+  const guidance = computeProfileGuidance(profile);
+  const meal = calculateMealNutrition(
+    draftItems.map((item) => ({
+      food: item.food,
+      unit: item.unit,
+      qty: item.qty,
+      oil_level: item.oil_level,
+      oil_tsp_override: item.oil_tsp_override,
+      custom_grams_per_unit: item.custom_grams_per_unit,
+    })),
+    profile.vessel_calibration,
+  );
+
+  const dailyTotals = sumDailyLoggedMacros(todayLogs);
+  const unloggedSlots = ALL_MEAL_SLOTS.filter((slot) => !dailyTotals.loggedSlots.has(slot));
+  const { confidence, sourceLabel, hasPackagedItem } = inferConfidenceAndSource(draftItems);
+  const qualitative = buildQualitativePlateSummary(draftItems);
+
+  let slotBudget: MealSlotBudget | null = null;
+  let reduction: PortionReductionSuggestion | null = null;
+
+  if (guidance.verdict_mode === 'numeric_targets' && guidance.numeric_targets) {
+    slotBudget = computeMealSlotBudget({
+      daily_kcal: guidance.numeric_targets.daily_kcal,
+      logged_kcal: dailyTotals.kcalMid,
+      current_slot: mealSlot,
+      unlogged_slots: unloggedSlots,
+      meal_splits: profile.meal_splits,
+    });
+    reduction = suggestPortionReduction({ meal, slotBudget });
+  }
+
+  // Construct mode-safe actionable headline
+  let headline: string;
+  if (profile.age_group === 'under_18') {
+    headline =
+      qualitative.veggies_fruit > 0 && qualitative.dal_curd > 0
+        ? 'Balanced plate with grains, protein, and vegetables.'
+        : qualitative.veggies_fruit === 0
+          ? 'Add a serving of vegetables or fruit to round out your plate.'
+          : 'Add dal, curd, or eggs to balance protein on your plate.';
+  } else if (profile.clinical_exclusion || profile.numbers_hidden_mode) {
+    headline = 'Informational meal breakdown — follow your clinician or personal hunger cues.';
+  } else if (reduction) {
+    headline = `${reduction.headline} to stay within this meal slot.`;
+  } else if (slotBudget && meal.kcal_mid < slotBudget.acceptance_band_kcal[0]) {
+    headline = guidance.senior_emphasis
+      ? 'Fits easily — consider adding dal, curd, or paneer for extra protein & fibre.'
+      : 'Fits comfortably within your remaining meal budget.';
+  } else {
+    headline = 'Portion fits well within your ±15% meal-slot budget.';
+  }
+
+  return {
+    guidance,
+    meal,
+    slotBudget,
+    reduction,
+    confidence,
+    sourceLabel,
+    hasPackagedItem,
+    headline,
+    qualitative,
+    loggedTodayKcalMid: dailyTotals.kcalMid,
+    loggedTodayProteinMid: dailyTotals.proteinMid,
+    loggedTodayCarbsMid: dailyTotals.carbsMid,
+    loggedTodayFibreMid: dailyTotals.fibreMid,
+    loggedTodaySodiumMid: dailyTotals.sodiumMid,
+  };
+}
+
+export function createMealLogFromVerdict(params: {
+  profileId: string;
+  dateIso: string;
+  mealSlot: MealSlot;
+  draftItems: readonly ConfirmDraftItem[];
+  verdict: VerdictResult;
+}): MealLogRecord {
+  const { profileId, dateIso, mealSlot, draftItems, verdict } = params;
+
+  return {
+    id: `log:${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    profile_id: profileId,
+    date_iso: dateIso,
+    meal_slot: mealSlot,
+    logged_at: Date.now(),
+    confidence: verdict.confidence,
+    items: verdict.meal.items.map((computed, idx) => {
+      const draft = draftItems[idx];
+      const fibreVal = computed.optional_values.fibre_g;
+      const sodiumVal = computed.optional_values.sodium_mg;
+
+      return {
+        food_id: computed.food_id,
+        display_name: computed.name_en,
+        unit: computed.unit,
+        qty: computed.qty,
+        oil_level: draft?.oil_level,
+        kcal_range: computed.kcal_range,
+        protein_range: computed.protein_range,
+        carbs_range: computed.carbs_range,
+        fat_range: computed.fat_range,
+        fibre_range:
+          fibreVal === null
+            ? null
+            : [
+                Math.max(0, Math.round((fibreVal * (1 - computed.variance_pct)) * 10) / 10),
+                Math.round((fibreVal * (1 + computed.variance_pct)) * 10) / 10,
+              ],
+        sodium_range:
+          sodiumVal === null
+            ? null
+            : [
+                Math.max(0, Math.round(sodiumVal * (1 - computed.variance_pct))),
+                Math.round(sodiumVal * (1 + computed.variance_pct)),
+              ],
+      };
+    }),
+  };
+}

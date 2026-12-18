@@ -125,8 +125,20 @@ export function resolveGramsPerUnit(
       return vessel.ladle_ml;
     case 'tbsp':
       return 15;
+    case 'tsp':
+      return 5;
+    case 'slice':
+      return food.grams_per_unit >= 20 && food.grams_per_unit <= 45 ? food.grams_per_unit : 30;
+    case 'cup':
+      return 150;
+    case 'glass':
+      return 250;
+    case 'plate':
+      return vessel.katori_ml * 2;
+    case 'serving':
+      return food.grams_per_unit > 0 ? food.grams_per_unit : 100;
     case 'piece':
-      return food.grams_per_unit;
+      return food.grams_per_unit > 5 ? food.grams_per_unit : 50;
   }
 }
 
@@ -146,6 +158,8 @@ export function computeOilDeltaTspPerServing(params: {
   }
 
   switch (oil_level) {
+    case 'none':
+      return -1.5;
     case 'light':
       return -1.0;
     case 'normal':
@@ -210,18 +224,24 @@ export function calculateItemNutrition(
   const carbsG = food.nutrients_per_100g.carbs_g * scale;
   const baseFatG = food.nutrients_per_100g.fat_g * scale;
 
-  // Apply oil delta per serving (qty). Raw items default to 0 unless explicitly overridden.
-  const oilDeltaPerServing =
-    food.state === 'cooked' || input.oil_tsp_override !== undefined || input.oil_level !== undefined
-      ? computeOilDeltaTspPerServing({
-          oil_level: input.oil_level,
-          is_restaurant_guess: input.is_restaurant_guess,
-          oil_tsp_override: input.oil_tsp_override,
-          base_oil_tsp: input.base_oil_tsp,
-        })
-      : 0;
-
-  const totalOilDeltaTsp = oilDeltaPerServing * qty;
+  // Apply oil delta cleanly:
+  // - Explicit oil_tsp_override (e.g., Added Ghee/Butter 0/0.5/1/2 tsp) is a total dish-level tsp amount.
+  // - Cooking oil levels ('none' | 'light' | 'normal' | 'rich') scale by household serving count
+  //   (or normalized serving fraction when logged in 'g'/'ml' so switching katori <-> g stays consistent).
+  let totalOilDeltaTsp = 0;
+  if (input.oil_tsp_override !== undefined) {
+    totalOilDeltaTsp = input.oil_tsp_override - (input.base_oil_tsp ?? 0);
+  } else if (food.state === 'cooked' || input.oil_level !== undefined) {
+    const oilDeltaPerServing = computeOilDeltaTspPerServing({
+      oil_level: input.oil_level,
+      is_restaurant_guess: input.is_restaurant_guess,
+    });
+    const servingCount =
+      unit === 'g' || unit === 'ml'
+        ? grams / Math.max(30, food.grams_per_unit > 5 ? food.grams_per_unit : 100)
+        : qty;
+    totalOilDeltaTsp = oilDeltaPerServing * servingCount;
+  }
   const rawFat = baseFatG + totalOilDeltaTsp * OIL_FAT_G_PER_TSP;
   const fatG = Math.max(0, rawFat);
 

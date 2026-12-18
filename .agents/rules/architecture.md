@@ -61,8 +61,21 @@ import Dexie, { type EntityTable } from 'dexie';
 export type FoodSource = 'indb' | 'ifct' | 'off' | 'usda' | 'user_label';
 export type FoodState = 'raw' | 'cooked'; // Dry/unprepared = 'raw'; ready-to-eat/cooked = 'cooked'
 export type DietTag = 'veg' | 'egg' | 'non_veg' | 'vegan' | 'jain_ok';
-export type HouseholdUnit = 'katori' | 'roti' | 'ladle' | 'tbsp' | 'piece' | 'g' | 'ml';
-export type OilLevel = 'light' | 'normal' | 'rich';
+export type HouseholdUnit =
+  | 'katori'
+  | 'roti'
+  | 'ladle'
+  | 'tbsp'
+  | 'tsp'
+  | 'piece'
+  | 'slice'
+  | 'cup'
+  | 'glass'
+  | 'plate'
+  | 'serving'
+  | 'g'
+  | 'ml';
+export type OilLevel = 'none' | 'light' | 'normal' | 'rich';
 
 export interface NutrientsPer100g {
   kcal: number;

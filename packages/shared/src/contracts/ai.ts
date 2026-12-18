@@ -45,7 +45,7 @@ REQUIRED JSON SCHEMA:
 {"product_name_guess":"string|null","serving_size_g":null,"per_100g":{"kcal":null,"protein_g":null,"carbs_g":null,"fat_g":null,"fibre_g":null,"sodium_mg":null,"added_sugar_g":null},"veg_mark":"veg|non_veg|unknown","allergens_raw":[],"date_info":{"type":"use_by|best_before","raw_text":"string","iso_date":"YYYY-MM-DD|null"}}`,
 } as const;
 
-export const HouseholdUnitSchema = z.enum([
+export const AiPortionUnitSchema = z.enum([
   'katori',
   'roti',
   'ladle',
@@ -54,9 +54,29 @@ export const HouseholdUnitSchema = z.enum([
   'g',
   'ml',
 ]);
+export type AiPortionUnit = z.infer<typeof AiPortionUnitSchema>;
+
+export const HouseholdUnitSchema = z.enum([
+  'katori',
+  'roti',
+  'ladle',
+  'tbsp',
+  'tsp',
+  'piece',
+  'slice',
+  'cup',
+  'glass',
+  'plate',
+  'serving',
+  'g',
+  'ml',
+]);
 export type HouseholdUnit = z.infer<typeof HouseholdUnitSchema>;
 
-export const OilLevelSchema = z.enum(['light', 'normal', 'rich']);
+export const AiOilLevelSchema = z.enum(['light', 'normal', 'rich']);
+export type AiOilLevel = z.infer<typeof AiOilLevelSchema>;
+
+export const OilLevelSchema = z.enum(['none', 'light', 'normal', 'rich']);
 export type OilLevel = z.infer<typeof OilLevelSchema>;
 
 export const ConfidenceSchema = z.enum(['high', 'medium', 'low']);
@@ -80,9 +100,9 @@ export const DetectedDishSchema = z
     name: z.string().min(1).max(80),
     canonical_hint: z.string().min(1).max(80), // Matches local INDB/IFCT alias index
     components: z.array(z.string().max(40)).max(8),
-    portion_unit: HouseholdUnitSchema,
+    portion_unit: AiPortionUnitSchema,
     portion_qty: z.number().positive().max(20),
-    oil_level_guess: OilLevelSchema,
+    oil_level_guess: AiOilLevelSchema,
     is_restaurant_guess: z.boolean(),
     confidence: ConfidenceSchema,
   })

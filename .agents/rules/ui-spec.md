@@ -23,7 +23,7 @@ Locked from Stitch project `7063280624982262071` (`assets/12771795284109959118`)
 4. **Copy & Honesty Rules:**
    - Keep copy ruthlessly scannable (punchy labels & micro-pills, no walls of text).
    - **Forbidden strings:** Never render `"Safe to eat"`, `"Safe for diabetics"`, `"certified healthy/pure/fresh"`, or medical/dosing advice.
-   - **Explicit UI-to-Contract mapping:** Oil richness selector displays `Light | Med | Heavy` in UI and maps deterministically to `'light' | 'normal' | 'rich'` (`contracts.md §3.3`).
+   - **Explicit UI-to-Contract mapping:** Dynamic fat controls on Confirm Sheet adapt per dish archetype (`contracts.md §3.3`): cooked dishes show 4-stop `None | Light | Med | Heavy` (`'none' | 'light' | 'normal' | 'rich'`); dry breads/plain roti/steamed rice/idli/boiled egg show 4-stop `None | ½ tsp | 1 tsp | 2 tsp` (`oil_tsp_override`, defaulting to `None`); beverages/curd/fruit/spreads/packaged snacks hide the oil control.
    - **V1 Non-Goals:** Zero streaks, badges, leaderboards, gamification, AI chat bubbles, weekly/monthly charts, login/signup screens, or paid/upgrade banners.
 
 ---
@@ -89,8 +89,9 @@ Define all tokens in `apps/web/src/styles/tokens.css`:
 
 ### 3.1 Continuous Sliding Frosted-Glass Thumb (All Segmented Controls)
 Standardized across **every** segmented selector in the app:
-- **3-stop tracks:** Onboarding Age Group (`Under-18 | 18–59 | 60+`), Sex (`Male | Female | Other`), Katori Size (`Small | Std | Large`), Roti Size (`Thin | Home | Thick`), and Confirm Sheet Oil (`Light | Med | Heavy`).
-- **4-stop tracks:** Onboarding Activity (`Sedentary | Light | Mod | Active`) and Freshness Tabs (`Timers | Dates | Sensory | Hint`).
+- **2-stop tracks:** Dynamic unit switchers with 2 options (e.g., `Slice | g`, `Roti | g`, `Piece | g`).
+- **3-stop tracks:** Onboarding Age Group (`Under-18 | 18–59 | 60+`), Sex (`Male | Female | Other`), Katori Size (`Small | Std | Large`), Roti Size (`Thin | Home | Thick`), and 3-unit dish switchers (`Cup | Glass | ml`, `Tsp | Tbsp | g`).
+- **4-stop tracks:** Onboarding Activity (`Sedentary | Light | Mod | Active`), Confirm Sheet Cooking Oil (`None | Light | Med | Heavy`), Added Ghee/Butter (`None | ½ tsp | 1 tsp | 2 tsp`), 4-unit dish switchers (`Katori | Ladle | Tbsp | g`), and Freshness Tabs (`Timers | Dates | Sensory | Hint`).
 - **5-stop track:** Onboarding Household Diet (`Veg | Egg | Non-Veg | Jain | Vegan`).
 
 Drive the sliding thumb strictly via a `data-active-index` attribute on the track (never `element.style.transform`):
@@ -107,6 +108,7 @@ Drive the sliding thumb strictly via a `data-active-index` attribute on the trac
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
 }
+.glass-track[data-stops="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .glass-track[data-stops="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .glass-track[data-stops="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .glass-track[data-stops="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -126,6 +128,7 @@ Drive the sliding thumb strictly via a `data-active-index` attribute on the trac
   background: var(--thumb-emerald-bg);
   border-color: var(--thumb-emerald-border);
 }
+.glass-track[data-stops="2"] .glass-thumb { width: calc((100% - 8px) / 2); }
 .glass-track[data-stops="3"] .glass-thumb { width: calc((100% - 8px) / 3); }
 .glass-track[data-stops="4"] .glass-thumb { width: calc((100% - 8px) / 4); }
 .glass-track[data-stops="5"] .glass-thumb { width: calc((100% - 8px) / 5); }
@@ -173,7 +176,7 @@ Drive the sliding thumb strictly via a `data-active-index` attribute on the trac
 | **Onboarding Step 3 (`Kitchen & Diet`)** | `44×44 px` Back button, 3-pill progress bar, 3 multi-select regional cuisine rows (`Maharashtrian`, `North Indian`, `South Indian` with alias hints), 5-stop sliding **Household Diet** (`Veg \| Egg \| Non-Veg \| Jain \| Vegan`), 1-line on-device privacy strip, `"Start Using NutriLens →"`. | Saves profile to Dexie `profiles` and routes straight to `Today Home`. |
 | **Today Home (Landing)** | Top bar (Profile Switcher + Settings gear); **Remaining-Today Hero Card** (SVG ring + `530–670 kcal left` + Protein/Fibre glass pills); **Conditional Urgent Leftover Strip** (only when an active room-temp/expiring timer exists, with 1-tap `.ics` pill); **Quick Log · House Recipes** horizontal 44px chips + `Manage ▸`; **Today's 4 Meal Slots** (`Breakfast`, `Lunch`, `Snack`, `Dinner` — tap logged to edit/delete/save leftover, tap empty `+ Log` for that slot); 3-slot bottom dock. | Non-blocking iOS *"Add to Home Screen"* banner when Safari non-standalone; OFF backfill progress micro-pill while Worker seeds Phase 2. |
 | **Live Camera Viewfinder** | Full-bleed live camera stream + subtle white barcode/plate framing brackets. Top HUD: **Far-left `44×44 px` circular frosted-glass Back (`←`) button to Today Home**, center `Swapnanshu ▾ · Local` pill, far-right `44×44 px` Freshness icon + coral badge. Bottom thumb dock (NO bottom nav bar): `"● Barcode ready"` micro-pill, left quick-recents House Recipe pill, centered `68px` emerald shutter, `48px` frosted-glass alias search bar (`"Search poli, amti, saadam..."`) + `44×44 px` Web Speech mic button (hidden offline). | Camera permission denied → graceful inline Search & Barcode fallback; barcode hit → straight to Verdict (or Missing-Label OCR / 5-field offline modal). |
-| **Pre-Meal Confirm Sheet** | Rising obsidian glass sheet over dimmed plate photo: `48×48 px` thumbnail + non-blocking saffron `"Refining thali…"` pill (auto-clears at 15 s cap) + `44×44 px` close/retake; scrollable 44px Top-5 dish/saved-combo chips; dish rows with `(Cooked)` / `(Raw)` pill, `44×44 px` `− / +` calibrated household unit stepper, and `44px` sliding glass **`Light \| Med \| Heavy`** oil track; sticky dock `"★ Save Combo"` + `"See Verdict →"`. | Zero single-number calories shown here; manual user edit locks a dish against late cloud overwrite. |
+| **Pre-Meal Confirm Sheet** | Rising obsidian glass sheet over dimmed plate photo: `48×48 px` thumbnail + non-blocking saffron `"Refining thali…"` pill (auto-clears at 15 s cap) + `44×44 px` close/retake; scrollable 44px Top-5 dish/saved-combo chips; dish rows with `(Cooked)` / `(Raw)` pill, **dynamic 2–4 stop unit switcher** (e.g., `Slice \| g`, `Katori \| Ladle \| Tbsp \| g`, `Cup \| Glass \| ml`), `44×44 px` `− / +` calibrated household unit stepper with tap-to-edit numeric quantity, and **adaptive fat control** (`None \| Light \| Med \| Heavy` cooking oil, `None \| ½ tsp \| 1 tsp \| 2 tsp` added butter/ghee defaulted to `None`, or hidden); sticky dock `"★ Save Combo"` + `"See Verdict →"`. | Zero single-number calories shown here; manual user edit locks a dish against late cloud overwrite. |
 | **Pre-Meal Verdict Screen** | Top bar (`←` Back, `Lunch · Swapnanshu` 1-tap profile switcher for shared plates, confidence/source pill `High/Medium/Low · Source`). Above the fold: (1) **Hero Actionable Headline** (`Eat 2 roti + 1 amti. Skip 2nd rice.` + `±15% slot` pill); (2) **Bold kcal range** (`420–560 kcal`) + 3-color SVG macro arc + 3 glass macro tiles (`Protein / Carbs / Fat` ranges); (3) **Remaining-Today** `<progress>`/SVG meters; (4) **Expandable Micronutrients** card with coverage pill (`62% partial` when `<70%`), explicit `— (Not reported)` for `null` values, `— (not declared)` for home Added Sugar, and `"Verify on physical label"` on packaged scans. Sticky dock: `"Eat & Log"` + `"Leftover Timer"`. | Adapts immediately to all 6 Profile Safety Modes (§4.3). |
 | **Freshness & Storage** | Header (`Freshness` + `44×44 px` close when opened as drawer); 4-stop sliding frosted-glass tab bar (`Timers \| Dates \| Sensory \| Hint`); **Timers:** `44px` `Hot Day >32°C` toggle, urgent room-temp cards with countdown ring + `44px` `"Add .ics Alert"`, fridge cards with **zero camera buttons/icons**; **Dates:** FSSAI `Use By` (coral) vs `Best Before` (saffron) + `"Check Date"`; **Sensory:** 3-chip Indian produce strip; **Hint:** `Experimental` amber badge + 15 raw produce tags + permanent warning `"Cameras cannot detect bacteria or internal spoilage."` + `"Inspect Raw Produce Only"`. | Past-window timers switch to coral alert copy (`"Past recommended window — discard advised."`). |
 | **Settings** | Header (`←` Back, `Settings`, `₹0 Local-First` pill). 5 compact grouped `#11161E` cards (`≥44px` rows): (1) Launch & Capture (`Launch straight to Camera` switch, `Manage House Recipes`); (2) Profile & Kitchen (`Profile & Safety Modes`, `Vessel Calibration`, `Meal-Slot Splits`); (3) AI & Offline (`Family Relay Token`, `BYOK Gemini Key` w/ India training consent modal, `Offline Vision SigLIP`); (4) Backup & Storage (`Encrypted Backup .enc.json`, `Local Catalog & Storage` persistence badge); (5) About (`ODbL · INDB · IFCT · USDA · ICMR-NIN`, `Wellness & Accuracy Notice`). | Zero Light/Dark toggle; zero login/subscription UI. |

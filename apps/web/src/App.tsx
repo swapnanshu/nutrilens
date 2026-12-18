@@ -1,153 +1,318 @@
-import { useState } from 'react';
-import type { OilLevel } from '@nutrilens/shared';
-import { BottomDock, type DockTab } from './components/BottomDock.js';
-import { SettingsIcon, ShieldIcon } from './components/Icons.js';
-import { MacroRingSvg } from './components/MacroRingSvg.js';
-import { ProgressMeter } from './components/ProgressMeter.js';
-import { SlidingGlassTrack } from './components/SlidingGlassTrack.js';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  convertUnitQuantity,
+  resolveFoodPortionProfile,
+  type FoodRecord,
+  type HouseholdUnit,
+  type HouseRecipeRecord,
+  type MealLogRecord,
+  type MealSlot,
+  type OilLevel,
+  type ProfileRecord,
+} from '@nutrilens/shared';
+import type { DockTab } from './components/BottomDock.js';
+import { db } from './db/schema.js';
 import { useCatalogSeeder } from './db/useCatalogSeeder.js';
+import { TodayHome } from './features/home/TodayHome.js';
+import { OnboardingFlow } from './features/onboarding/OnboardingFlow.js';
+import { ProfileSwitcherSheet } from './features/profiles/ProfileSwitcherSheet.js';
+import { useProfiles } from './features/profiles/useProfiles.js';
+import { HouseRecipesModal } from './features/recipes/HouseRecipesModal.js';
+import {
+  createDraftItemFromFood,
+  expandHouseRecipeToDraftItems,
+  saveDraftAsHouseRecipe,
+  type ConfirmDraftItem,
+} from './features/recipes/recipeHelpers.js';
+import { SearchSheet } from './features/search/SearchSheet.js';
+import { ConfirmSheet } from './features/verdict/ConfirmSheet.js';
+import {
+  buildPreMealVerdict,
+  createMealLogFromVerdict,
+} from './features/verdict/verdictEngine.js';
+import { VerdictScreen } from './features/verdict/VerdictScreen.js';
+import { getTodayIso, guessCurrentMealSlot } from './lib/date.js';
 
-const OIL_OPTIONS = [
-  { value: 'light', label: 'Light' },
-  { value: 'normal', label: 'Med' },
-  { value: 'rich', label: 'Heavy' },
-] as const;
+type RouteView =
+  | { name: 'home' }
+  | { name: 'onboarding'; editingProfile: ProfileRecord | null }
+  | { name: 'search' }
+  | { name: 'confirm' }
+  | { name: 'verdict' };
 
 export function App() {
   const seeder = useCatalogSeeder();
+  const profilesState = useProfiles();
+
+  const [route, setRoute] = useState<RouteView>({ name: 'home' });
   const [activeTab, setActiveTab] = useState<DockTab>('today');
-  const [oilLevel, setOilLevel] = useState<OilLevel>('normal');
+  const [activeSlot, setActiveSlot] = useState<MealSlot>(() => guessCurrentMealSlot());
+  const [draftItems, setDraftItems] = useState<ConfirmDraftItem[]>([]);
+  const [todayLogs, setTodayLogs] = useState<MealLogRecord[]>([]);
+  const [houseRecipes, setHouseRecipes] = useState<HouseRecipeRecord[]>([]);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [manageRecipesOpen, setManageRecipesOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  const offPct =
-    seeder.offTotal > 0
-      ? Math.round((seeder.offInserted / seeder.offTotal) * 100)
-      : seeder.backfillComplete
-        ? 100
-        : 0;
+  const todayIso = getTodayIso();
+  const activeProfile = profilesState.activeProfile;
+
+  const refreshHomeData = useCallback(async () => {
+    const recipes = await db.house_recipes.orderBy('usage_count').reverse().toArray();
+    setHouseRecipes(recipes);
+    if (activeProfile) {
+      const logs = await db.meal_logs
+        .where('[profile_id+date_iso]')
+        .equals([activeProfile.id, todayIso])
+        .toArray();
+      setTodayLogs(logs);
+    } else {
+      setTodayLogs([]);
+    }
+  }, [activeProfile, todayIso]);
+
+  useEffect(() => {
+    void refreshHomeData();
+  }, [refreshHomeData]);
+
+  const verdict = useMemo(() => {
+    if (!activeProfile || draftItems.length === 0) return null;
+    return buildPreMealVerdict({
+      profile: activeProfile,
+      draftItems,
+      todayLogs,
+      mealSlot: activeSlot,
+    });
+  }, [activeProfile, draftItems, todayLogs, activeSlot]);
+
+  if (profilesState.loading) {
+    return (
+      <main className="app-shell">
+        <section className="nl-card stack-sm">
+          <h1 className="nl-heading">NutriLens</h1>
+          <p className="nl-muted">Loading local household profiles…</p>
+        </section>
+      </main>
+    );
+  }
+
+  // First-run onboarding or explicit edit/add family member flow
+  if (!activeProfile || route.name === 'onboarding') {
+    const editingProfile = route.name === 'onboarding' ? route.editingProfile : null;
+    return (
+      <OnboardingFlow
+        initialProfile={editingProfile}
+        canCancel={Boolean(activeProfile)}
+        onCancel={() => setRoute({ name: 'home' })}
+        onComplete={async (savedProfile) => {
+          await profilesState.saveProfile(savedProfile);
+          setRoute({ name: 'home' });
+          setStatusNotice(null);
+        }}
+      />
+    );
+  }
+
+  async function handleSelectHouseRecipe(recipe: HouseRecipeRecord) {
+    const expanded = await expandHouseRecipeToDraftItems(db, recipe);
+    if (expanded.length === 0) {
+      setStatusNotice('Could not resolve items for that House Recipe.');
+      return;
+    }
+    await db.house_recipes.update(recipe.id, {
+      usage_count: recipe.usage_count + 1,
+      updated_at: Date.now(),
+    });
+    setDraftItems((prev) => [...prev, ...expanded]);
+    setRoute({ name: 'confirm' });
+    void refreshHomeData();
+  }
+
+  function handleSelectFood(food: FoodRecord) {
+    setDraftItems((prev) => [
+      ...prev,
+      createDraftItemFromFood(food, activeProfile?.vessel_calibration),
+    ]);
+    setRoute({ name: 'confirm' });
+  }
+
+  async function handleLogMeal() {
+    if (!activeProfile || !verdict) return;
+    const record = createMealLogFromVerdict({
+      profileId: activeProfile.id,
+      dateIso: todayIso,
+      mealSlot: activeSlot,
+      draftItems,
+      verdict,
+    });
+    await db.meal_logs.put(record);
+    setDraftItems([]);
+    setRoute({ name: 'home' });
+    setStatusNotice(`Logged to ${activeProfile.name}'s ${activeSlot}.`);
+    await refreshHomeData();
+  }
 
   return (
-    <main className="app-shell">
-      <header className="top-bar">
-        <div className="stack-sm">
-          <h1 className="nl-heading">NutriLens</h1>
-          <span className="nl-pill nl-pill-emerald">
-            <ShieldIcon />
-            <span>₹0 Local-First</span>
-          </span>
-        </div>
-        <button
-          type="button"
-          className="nl-icon-btn"
-          aria-label="Settings"
-          onClick={() => setStatusNotice('Settings screen arrives in M1C.')}
-        >
-          <SettingsIcon />
-        </button>
-      </header>
+    <>
+      {route.name === 'search' ? (
+        <SearchSheet
+          mealSlot={activeSlot}
+          preferredCuisines={activeProfile.preferred_cuisines}
+          vessel={activeProfile.vessel_calibration}
+          existingDraftCount={draftItems.length}
+          onSelectFood={handleSelectFood}
+          onSelectHouseRecipe={(recipe) => void handleSelectHouseRecipe(recipe)}
+          onBack={() => setRoute(draftItems.length > 0 ? { name: 'confirm' } : { name: 'home' })}
+        />
+      ) : route.name === 'confirm' ? (
+        <ConfirmSheet
+          mealSlot={activeSlot}
+          items={draftItems}
+          vessel={activeProfile.vessel_calibration}
+          onUpdateUnit={(draftId, nextUnit: HouseholdUnit) =>
+            setDraftItems((prev) =>
+              prev.map((item) => {
+                if (item.draft_id !== draftId) return item;
+                const profile = resolveFoodPortionProfile(
+                  item.food,
+                  activeProfile.vessel_calibration,
+                );
+                const converted = convertUnitQuantity({
+                  currentUnit: item.unit,
+                  currentQty: item.qty,
+                  currentGramsPerUnit: item.custom_grams_per_unit,
+                  nextUnit,
+                  profile,
+                });
+                const isWeight = nextUnit === 'g' || nextUnit === 'ml';
+                return {
+                  ...item,
+                  unit: nextUnit,
+                  qty: converted.qty,
+                  custom_grams_per_unit: isWeight ? undefined : converted.gramsPerUnit,
+                };
+              }),
+            )
+          }
+          onUpdateQty={(draftId, nextQty) =>
+            setDraftItems((prev) =>
+              prev.map((item) => (item.draft_id === draftId ? { ...item, qty: nextQty } : item)),
+            )
+          }
+          onUpdateOil={(draftId, nextOil: OilLevel) =>
+            setDraftItems((prev) =>
+              prev.map((item) =>
+                item.draft_id === draftId
+                  ? { ...item, oil_level: nextOil, oil_tsp_override: undefined }
+                  : item,
+              ),
+            )
+          }
+          onUpdateOilTspOverride={(draftId, nextTsp: number) =>
+            setDraftItems((prev) =>
+              prev.map((item) =>
+                item.draft_id === draftId
+                  ? { ...item, oil_level: 'normal', oil_tsp_override: nextTsp }
+                  : item,
+              ),
+            )
+          }
+          onRemoveItem={(draftId) => {
+            setDraftItems((prev) => {
+              const next = prev.filter((item) => item.draft_id !== draftId);
+              if (next.length === 0) setRoute({ name: 'home' });
+              return next;
+            });
+          }}
+          onAddMore={() => setRoute({ name: 'search' })}
+          onSaveCombo={async (name) => {
+            await saveDraftAsHouseRecipe(db, name, draftItems);
+            await refreshHomeData();
+          }}
+          onSeeVerdict={() => setRoute({ name: 'verdict' })}
+          onCancel={() => {
+            setDraftItems([]);
+            setRoute({ name: 'home' });
+          }}
+        />
+      ) : route.name === 'verdict' && verdict ? (
+        <VerdictScreen
+          profile={activeProfile}
+          mealSlot={activeSlot}
+          verdict={verdict}
+          onBack={() => setRoute({ name: 'confirm' })}
+          onOpenProfileSwitcher={() => setSwitcherOpen(true)}
+          onLogMeal={handleLogMeal}
+        />
+      ) : (
+        <TodayHome
+          profile={activeProfile}
+          todayLogs={todayLogs}
+          houseRecipes={houseRecipes}
+          seeder={seeder}
+          activeTab={activeTab}
+          statusNotice={statusNotice}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            setStatusNotice(
+              tab === 'freshness'
+                ? 'Freshness & Leftover Timers arrive in M4.'
+                : null,
+            );
+          }}
+          onOpenProfileSwitcher={() => setSwitcherOpen(true)}
+          onOpenSettings={() => setStatusNotice('Settings & Encrypted Backup arrive in M1C.')}
+          onOpenSearchForSlot={(slot) => {
+            setActiveSlot(slot);
+            setDraftItems([]);
+            setStatusNotice(null);
+            setRoute({ name: 'search' });
+          }}
+          onOpenScan={() => {
+            setActiveSlot(guessCurrentMealSlot());
+            setDraftItems([]);
+            setStatusNotice(null);
+            setRoute({ name: 'search' });
+          }}
+          onQuickUseRecipe={(recipe) => {
+            setActiveSlot(guessCurrentMealSlot());
+            setDraftItems([]);
+            void handleSelectHouseRecipe(recipe);
+          }}
+          onOpenManageRecipes={() => setManageRecipesOpen(true)}
+          onDeleteLog={async (logId) => {
+            await db.meal_logs.delete(logId);
+            await refreshHomeData();
+          }}
+        />
+      )}
 
-      {seeder.iosNonStandalone ? (
-        <section className="nl-card stack-sm" aria-live="polite">
-          <span className="nl-pill nl-pill-saffron">iOS Storage Tip</span>
-          <p className="nl-muted">
-            Tap Share → Add to Home Screen to keep your offline food catalogs and logs protected from
-            7-day Safari eviction.
-          </p>
-        </section>
+      {switcherOpen ? (
+        <ProfileSwitcherSheet
+          profiles={profilesState.profiles}
+          activeProfileId={activeProfile.id}
+          onSelect={(profileId) => profilesState.selectProfile(profileId)}
+          onEditActive={() => setRoute({ name: 'onboarding', editingProfile: activeProfile })}
+          onAddMember={() => setRoute({ name: 'onboarding', editingProfile: null })}
+          onClose={() => setSwitcherOpen(false)}
+        />
       ) : null}
 
-      <section className="nl-card stack-md" aria-live="polite">
-        <div className="row-between">
-          <div className="stack-sm">
-            <h2 className="nl-heading">Offline Catalog Engine</h2>
-            <p className="nl-muted">
-              {seeder.error
-                ? `Seeder error (${seeder.error.phase}): ${seeder.error.message}`
-                : seeder.backfillComplete
-                  ? 'Core Indian + OFF India catalogs ready offline.'
-                  : seeder.coreReady
-                    ? 'Core Indian dishes ready. Backfilling barcodes in background…'
-                    : 'Seeding core Indian catalog in Web Worker…'}
-            </p>
-          </div>
-          <MacroRingSvg
-            percent={seeder.coreReady ? (seeder.backfillComplete ? 100 : Math.max(35, offPct)) : 15}
-            valueLabel={seeder.backfillComplete ? '100%' : seeder.coreReady ? `${offPct}%` : '…'}
-            subLabel="Indexed"
-            ariaLabel={`Offline catalog indexing progress ${seeder.backfillComplete ? 100 : offPct} percent`}
-            tone={seeder.error ? 'coral' : seeder.backfillComplete ? 'emerald' : 'saffron'}
-          />
-        </div>
-
-        <div className="status-grid">
-          <div className="status-tile">
-            <span className="status-tile-label">Core INDB / IFCT</span>
-            <span className="status-tile-val tnum">
-              {seeder.coreReady ? seeder.coreCount.toLocaleString('en-IN') : 'Seeding…'}
-            </span>
-          </div>
-          <div className="status-tile">
-            <span className="status-tile-label">OFF India Barcodes</span>
-            <span className="status-tile-val tnum">
-              {seeder.backfillComplete
-                ? seeder.offCount.toLocaleString('en-IN')
-                : seeder.offTotal > 0
-                  ? `${seeder.offInserted.toLocaleString('en-IN')} / ${seeder.offTotal.toLocaleString('en-IN')}`
-                  : 'Queued'}
-            </span>
-          </div>
-        </div>
-
-        <ProgressMeter
-          value={seeder.backfillComplete ? 100 : offPct}
-          max={100}
-          label="Open Food Facts India background backfill progress"
-          tone={seeder.error ? 'coral' : seeder.backfillComplete ? 'emerald' : 'saffron'}
+      {manageRecipesOpen ? (
+        <HouseRecipesModal
+          recipes={houseRecipes}
+          onUseRecipe={(recipe) => {
+            setActiveSlot(guessCurrentMealSlot());
+            setDraftItems([]);
+            void handleSelectHouseRecipe(recipe);
+          }}
+          onDeleteRecipe={async (recipeId) => {
+            await db.house_recipes.delete(recipeId);
+            await refreshHomeData();
+          }}
+          onClose={() => setManageRecipesOpen(false)}
         />
-
-        <div className="row-between">
-          <span className="nl-muted">Storage persistence</span>
-          <span className={seeder.storage?.persisted ? 'nl-pill nl-pill-emerald' : 'nl-pill'}>
-            {seeder.storage === null
-              ? 'Checking…'
-              : seeder.storage.persisted
-                ? 'Protected'
-                : 'Best-effort'}
-          </span>
-        </div>
-      </section>
-
-      <section className="nl-card stack-md">
-        <div className="row-between">
-          <h2 className="nl-heading">Obsidian Glass Controls</h2>
-          <span className="nl-pill tnum">Oil: {oilLevel}</span>
-        </div>
-        <SlidingGlassTrack
-          ariaLabel="Oil richness selector"
-          options={OIL_OPTIONS}
-          value={oilLevel}
-          onChange={setOilLevel}
-          variant="emerald"
-        />
-        {statusNotice ? (
-          <p className="nl-muted" aria-live="polite">
-            {statusNotice}
-          </p>
-        ) : null}
-      </section>
-
-      <BottomDock
-        activeTab={activeTab}
-        onSelectTab={(tab) => {
-          setActiveTab(tab);
-          setStatusNotice(
-            tab === 'freshness'
-              ? 'Freshness & Leftover Timers arrive in M4.'
-              : 'Today Home cockpit arrives in M1B.',
-          );
-        }}
-        onOpenScan={() => setStatusNotice('Live camera & barcode scanner arrive in M1C.')}
-      />
-    </main>
+      ) : null}
+    </>
   );
 }
