@@ -128,6 +128,9 @@ export default defineConfig({
           if (id.includes('/features/backup/')) {
             return 'crypto-backup';
           }
+          if (id.includes('/features/freshness/')) {
+            return 'freshness';
+          }
           if (
             id.includes('@huggingface/transformers') ||
             id.includes('onnxruntime-web') ||

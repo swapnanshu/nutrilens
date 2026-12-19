@@ -81,4 +81,21 @@ describe('M1A CSP, Zero-CDN, and Safety Copy Guardrails', () => {
       ).not.toMatch(/from\s+['"]@huggingface\/transformers['"]/);
     }
   });
+
+  it('keeps FreshnessScreen lazy-loaded and exposes zero camera inputs in cooked-food Timers tab', () => {
+    const appSource = readFileSync(join(WEB_ROOT, 'src/App.tsx'), 'utf-8');
+    expect(appSource).toMatch(/lazy\(\(\)\s*=>\s*import\(['"]\.\/features\/freshness\/FreshnessScreen\.js['"]\)\)/);
+    expect(appSource).not.toMatch(/^import\s+\{?\s*FreshnessScreen/m);
+
+    const freshnessSource = readFileSync(
+      join(WEB_ROOT, 'src/features/freshness/FreshnessScreen.tsx'),
+      'utf-8',
+    );
+    const timersSectionStart = freshnessSource.indexOf('{tab === \'timers\'');
+    const datesSectionStart = freshnessSource.indexOf('{tab === \'dates\'');
+    expect(timersSectionStart).toBeGreaterThan(-1);
+    expect(datesSectionStart).toBeGreaterThan(timersSectionStart);
+    const timersSection = freshnessSource.slice(timersSectionStart, datesSectionStart);
+    expect(timersSection).not.toMatch(/type="file"|capture=|getUserMedia|inspectRawProduce/);
+  });
 });

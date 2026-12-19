@@ -1,5 +1,9 @@
 import {
   computeProfileGuidance,
+  evaluateFreshnessTimer,
+  formatFreshnessCountdown,
+  isUrgentFreshnessTimer,
+  type FreshnessTimerRecord,
   type HouseRecipeRecord,
   type MealLogRecord,
   type MealSlot,
@@ -7,7 +11,9 @@ import {
 } from '@nutrilens/shared';
 import { BottomDock, type DockTab } from '../../components/BottomDock.js';
 import {
+  CalendarIcon,
   ChevronDownIcon,
+  ClockIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
@@ -25,6 +31,7 @@ export interface TodayHomeProps {
   profile: ProfileRecord;
   todayLogs: readonly MealLogRecord[];
   houseRecipes: readonly HouseRecipeRecord[];
+  activeTimers: readonly FreshnessTimerRecord[];
   seeder: CatalogSeederState;
   vision: VisionModelState;
   visionBannerDismissed: boolean;
@@ -38,6 +45,8 @@ export interface TodayHomeProps {
   onOpenScan: () => void;
   onQuickUseRecipe: (recipe: HouseRecipeRecord) => void;
   onOpenManageRecipes: () => void;
+  onQuickExportIcs: (timer: FreshnessTimerRecord) => void;
+  onSaveLeftoverFromLog: (log: MealLogRecord) => void;
   onDeleteLog: (logId: string) => void;
 }
 
@@ -45,6 +54,7 @@ export function TodayHome({
   profile,
   todayLogs,
   houseRecipes,
+  activeTimers,
   seeder,
   vision,
   visionBannerDismissed,
@@ -58,6 +68,8 @@ export function TodayHome({
   onOpenScan,
   onQuickUseRecipe,
   onOpenManageRecipes,
+  onQuickExportIcs,
+  onSaveLeftoverFromLog,
   onDeleteLog,
 }: TodayHomeProps) {
   const guidance = computeProfileGuidance(profile);
@@ -79,6 +91,11 @@ export function TodayHome({
     seeder.offTotal > 0 ? Math.round((seeder.offInserted / seeder.offTotal) * 100) : 0;
 
   const loggedItemCount = todayLogs.reduce((acc, log) => acc + log.items.length, 0);
+
+  const urgentTimer = [...activeTimers]
+    .filter((t) => isUrgentFreshnessTimer(t))
+    .sort((a, b) => a.expires_at - b.expires_at)[0] ?? null;
+  const urgentEval = urgentTimer ? evaluateFreshnessTimer(urgentTimer) : null;
 
   return (
     <main className="app-shell">
@@ -287,6 +304,60 @@ export function TodayHome({
         </section>
       )}
 
+      {/* Conditional Urgent Leftover Strip */}
+      {urgentTimer && urgentEval ? (
+        <section
+          className={
+            urgentEval.state === 'past_window'
+              ? 'nl-card freshness-card-alert stack-sm'
+              : 'nl-card urgent-leftover-strip stack-sm'
+          }
+          aria-label="Urgent leftover timer"
+        >
+          <div className="row-between">
+            <div className="stack-xs">
+              <span
+                className={
+                  urgentEval.state === 'past_window'
+                    ? 'nl-pill nl-pill-coral tnum'
+                    : 'nl-pill nl-pill-saffron tnum'
+                }
+              >
+                <ClockIcon />
+                <span>
+                  {urgentTimer.label} ·{' '}
+                  {formatFreshnessCountdown(
+                    urgentEval.remaining_ms,
+                    urgentEval.state === 'past_window',
+                  )}
+                </span>
+              </span>
+              <span className="field-note">{urgentEval.copy}</span>
+            </div>
+          </div>
+
+          <div className="freshness-actions">
+            {urgentEval.supports_ics_reminder && urgentEval.state !== 'past_window' ? (
+              <button
+                type="button"
+                className="nl-btn-primary freshness-btn-sm"
+                onClick={() => onQuickExportIcs(urgentTimer)}
+              >
+                <CalendarIcon />
+                <span>Add .ics Alert</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="nl-btn-glass freshness-btn-sm"
+              onClick={() => onSelectTab('freshness')}
+            >
+              Open Freshness
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       {/* Quick Alias Search Trigger */}
       <button
         type="button"
@@ -370,14 +441,24 @@ export function TodayHome({
                               </span>
                             ) : null}
                           </div>
-                          <button
-                            type="button"
-                            className="nl-icon-btn"
-                            aria-label={`Delete logged ${MEAL_SLOT_LABELS[slot]}`}
-                            onClick={() => onDeleteLog(log.id)}
-                          >
-                            <TrashIcon />
-                          </button>
+                          <div className="row-compact">
+                            <button
+                              type="button"
+                              className="nl-icon-btn"
+                              aria-label={`Save leftover timer for ${MEAL_SLOT_LABELS[slot]}`}
+                              onClick={() => onSaveLeftoverFromLog(log)}
+                            >
+                              <ClockIcon />
+                            </button>
+                            <button
+                              type="button"
+                              className="nl-icon-btn"
+                              aria-label={`Delete logged ${MEAL_SLOT_LABELS[slot]}`}
+                              onClick={() => onDeleteLog(log.id)}
+                            >
+                              <TrashIcon />
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -397,6 +478,7 @@ export function TodayHome({
 
       <BottomDock
         activeTab={activeTab}
+        activeLeftoverCount={activeTimers.length}
         onSelectTab={onSelectTab}
         onOpenScan={onOpenScan}
       />

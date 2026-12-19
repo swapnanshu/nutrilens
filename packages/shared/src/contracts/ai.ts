@@ -39,11 +39,11 @@ Read the printed Nutrition Information table and FSSAI date stamp from the photo
 STRICT RULES:
 1. Return ONLY a single valid JSON object. No markdown fences, no commentary, no extra keys.
 2. Extract ONLY values explicitly printed per 100 g (or per 100 ml). If a nutrient is NOT printed, set it to null — NEVER guess or use 0 for missing nutrients.
-3. Distinguish FSSAI "use_by" (Use By / Expiry) from "best_before" (Best Before). Set date_info to null if not visible.
+3. Distinguish FSSAI "use_by" (Use By / Expiry) from "best_before" (Best Before). Indian dates are DD/MM/YYYY (day-first). If an explicit end date is printed, put it in iso_date (YYYY-MM-DD; for MM/YYYY use last day of month). If only MFG/PKD date + shelf life is printed (e.g. "PKD 15/10/2026, Best before 6 months from packaging"), put the manufacturing/packing date in mfg_iso_date (YYYY-MM-DD; for MM/YYYY use 01), put shelf_life_value and shelf_life_unit ("days"|"weeks"|"months"|"years"), and set iso_date to null. Set date_info to null if no date is visible.
 4. NEVER make medical or food-safety claims.
 
 REQUIRED JSON SCHEMA:
-{"product_name_guess":"string|null","serving_size_g":null,"per_100g":{"kcal":null,"protein_g":null,"carbs_g":null,"fat_g":null,"fibre_g":null,"sodium_mg":null,"added_sugar_g":null},"veg_mark":"veg|non_veg|unknown","allergens_raw":[],"date_info":{"type":"use_by|best_before","raw_text":"string","iso_date":"YYYY-MM-DD|null"}}`,
+{"product_name_guess":"string|null","serving_size_g":null,"per_100g":{"kcal":null,"protein_g":null,"carbs_g":null,"fat_g":null,"fibre_g":null,"sodium_mg":null,"added_sugar_g":null},"veg_mark":"veg|non_veg|unknown","allergens_raw":[],"date_info":{"type":"use_by|best_before","raw_text":"string","iso_date":"YYYY-MM-DD|null","mfg_iso_date":"YYYY-MM-DD|null","shelf_life_value":null,"shelf_life_unit":"days|weeks|months|years|null"}}`,
 } as const;
 
 export const AiPortionUnitSchema = z.enum([
@@ -140,11 +140,18 @@ export const OcrLabelResponseSchema = z
     date_info: z
       .object({
         type: z.enum(['use_by', 'best_before']),
-        raw_text: z.string().max(40),
+        raw_text: z.string().max(80),
         iso_date: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
           .nullable(),
+        mfg_iso_date: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable()
+          .optional(),
+        shelf_life_value: z.number().int().positive().max(1825).nullable().optional(),
+        shelf_life_unit: z.enum(['days', 'weeks', 'months', 'years']).nullable().optional(),
       })
       .strict()
       .nullable(),

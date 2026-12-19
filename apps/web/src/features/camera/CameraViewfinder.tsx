@@ -29,9 +29,10 @@ export interface CameraViewfinderProps {
   profile: ProfileRecord;
   topRecipe: HouseRecipeRecord | null;
   vision: VisionModelState;
+  activeLeftoverCount: number;
   onBackHome: () => void;
   onOpenProfileSwitcher: () => void;
-  onOpenFreshnessNotice: () => void;
+  onOpenFreshness: () => void;
   onOpenSearch: (initialQuery?: string) => void;
   onQuickUseRecipe: (recipe: HouseRecipeRecord) => void;
   onBarcodeFoodFound: (food: FoodRecord) => void;
@@ -44,9 +45,10 @@ export function CameraViewfinder({
   profile,
   topRecipe,
   vision,
+  activeLeftoverCount,
   onBackHome,
   onOpenProfileSwitcher,
-  onOpenFreshnessNotice,
+  onOpenFreshness,
   onOpenSearch,
   onQuickUseRecipe,
   onBarcodeFoodFound,
@@ -387,11 +389,20 @@ export function CameraViewfinder({
 
           <button
             type="button"
-            className="nl-icon-btn hud-btn"
-            aria-label="Freshness timers"
-            onClick={onOpenFreshnessNotice}
+            className="nl-icon-btn hud-btn hud-badge-wrap"
+            aria-label={
+              activeLeftoverCount > 0
+                ? `Freshness timers (${activeLeftoverCount} active)`
+                : 'Freshness timers'
+            }
+            onClick={onOpenFreshness}
           >
             <FreshnessIcon />
+            {activeLeftoverCount > 0 ? (
+              <span className="hud-badge tnum" aria-hidden="true">
+                {activeLeftoverCount}
+              </span>
+            ) : null}
           </button>
         </header>
 

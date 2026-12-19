@@ -6,4 +6,5 @@ export * from './math/nutrition.js';
 export * from './math/portionProfiles.js';
 export * from './freshness/timers.js';
 export * from './freshness/ics.js';
+export * from './freshness/produce.js';
 export * from './search/aliases.js';

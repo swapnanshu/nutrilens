@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   convertUnitQuantity,
   resolveFoodPortionProfile,
   type FoodRecord,
+  type FreshnessTimerRecord,
   type HouseholdUnit,
   type HouseRecipeRecord,
   type MealLogRecord,
@@ -14,6 +15,7 @@ import type { DockTab } from './components/BottomDock.js';
 import { db } from './db/schema.js';
 import { useCatalogSeeder } from './db/useCatalogSeeder.js';
 import { CameraViewfinder } from './features/camera/CameraViewfinder.js';
+import type { FreshnessTab } from './features/freshness/FreshnessScreen.js';
 import { TodayHome } from './features/home/TodayHome.js';
 import { OnboardingFlow } from './features/onboarding/OnboardingFlow.js';
 import { ProfileSwitcherSheet } from './features/profiles/ProfileSwitcherSheet.js';
@@ -51,6 +53,13 @@ import {
   loadCloudAuthConfig,
 } from './lib/tier3Vision.js';
 
+const LazyFreshnessScreen = lazy(() => import('./features/freshness/FreshnessScreen.js'));
+const LazyLeftoverQuickModal = lazy(() =>
+  import('./features/freshness/LeftoverQuickModal.js').then((mod) => ({
+    default: mod.LeftoverQuickModal,
+  })),
+);
+
 type RouteView =
   | { name: 'home' }
   | { name: 'camera' }
@@ -58,7 +67,8 @@ type RouteView =
   | { name: 'onboarding'; editingProfile: ProfileRecord | null }
   | { name: 'search'; initialQuery?: string }
   | { name: 'confirm' }
-  | { name: 'verdict' };
+  | { name: 'verdict' }
+  | { name: 'freshness'; tab: FreshnessTab; returnTo: 'camera' | 'verdict' | 'home' };
 
 export function App() {
   const seeder = useCatalogSeeder();
@@ -71,6 +81,8 @@ export function App() {
   const [draftItems, setDraftItems] = useState<ConfirmDraftItem[]>([]);
   const [todayLogs, setTodayLogs] = useState<MealLogRecord[]>([]);
   const [houseRecipes, setHouseRecipes] = useState<HouseRecipeRecord[]>([]);
+  const [activeTimers, setActiveTimers] = useState<FreshnessTimerRecord[]>([]);
+  const [leftoverModalLabel, setLeftoverModalLabel] = useState<string | null>(null);
   const [launchToCamera, setLaunchToCamera] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [manageRecipesOpen, setManageRecipesOpen] = useState(false);
@@ -108,8 +120,12 @@ export function App() {
   }, []);
 
   const refreshHomeData = useCallback(async () => {
-    const recipes = await db.house_recipes.orderBy('usage_count').reverse().toArray();
+    const [recipes, timers] = await Promise.all([
+      db.house_recipes.orderBy('usage_count').reverse().toArray(),
+      db.freshness_timers.where('status').equals('active').toArray(),
+    ]);
     setHouseRecipes(recipes);
+    setActiveTimers(timers.sort((a, b) => a.expires_at - b.expires_at));
     if (activeProfile) {
       const logs = await db.meal_logs
         .where('[profile_id+date_iso]')
@@ -414,6 +430,16 @@ export function App() {
     await db.settings.put({ key: 'launch_to_camera', value: next });
   }
 
+  async function handleQuickExportIcs(timer: FreshnessTimerRecord) {
+    try {
+      const { downloadLeftoverIcs } = await import('./features/freshness/icsDownload.js');
+      const { filename } = downloadLeftoverIcs(timer);
+      setStatusNotice(`Downloaded ${filename} — open to add Calendar alert.`);
+    } catch (err) {
+      setStatusNotice(err instanceof Error ? err.message : 'Could not build calendar alert.');
+    }
+  }
+
   return (
     <>
       {route.name === 'camera' ? (
@@ -421,12 +447,12 @@ export function App() {
           profile={activeProfile}
           topRecipe={houseRecipes[0] ?? null}
           vision={vision}
+          activeLeftoverCount={activeTimers.length}
           onBackHome={() => setRoute({ name: 'home' })}
           onOpenProfileSwitcher={() => setSwitcherOpen(true)}
-          onOpenFreshnessNotice={() => {
-            setRoute({ name: 'home' });
-            setActiveTab('freshness');
-            setStatusNotice('Freshness & Leftover Timers arrive in M4.');
+          onOpenFreshness={() => {
+            setStatusNotice(null);
+            setRoute({ name: 'freshness', tab: 'timers', returnTo: 'camera' });
           }}
           onOpenSearch={(initialQuery) => {
             setActiveSlot(guessCurrentMealSlot());
@@ -568,13 +594,72 @@ export function App() {
           verdict={verdict}
           onBack={() => setRoute({ name: 'confirm' })}
           onOpenProfileSwitcher={() => setSwitcherOpen(true)}
+          onOpenLeftoverTimer={() => {
+            const defaultLabel = draftItems.map((d) => d.food.name_en).slice(0, 2).join(' + ');
+            setLeftoverModalLabel(defaultLabel || 'Cooked Leftover');
+          }}
+          onOpenPackageDateCheck={() => {
+            setRoute({ name: 'freshness', tab: 'dates', returnTo: 'verdict' });
+          }}
           onLogMeal={handleLogMeal}
         />
+      ) : route.name === 'freshness' ? (
+        <Suspense
+          fallback={
+            <main className="app-shell">
+              <section className="nl-card stack-sm">
+                <h1 className="nl-heading">Freshness</h1>
+                <p className="nl-muted">Loading Freshness &amp; Storage tools…</p>
+              </section>
+            </main>
+          }
+        >
+          <LazyFreshnessScreen
+            timers={activeTimers}
+            initialTab={route.tab}
+            showBottomDock={false}
+            onCloseDrawer={() => {
+              if (route.returnTo === 'camera') setRoute({ name: 'camera' });
+              else if (route.returnTo === 'verdict' && verdict) setRoute({ name: 'verdict' });
+              else setRoute({ name: 'home' });
+            }}
+            onTimersChanged={refreshHomeData}
+          />
+        </Suspense>
+      ) : activeTab === 'freshness' ? (
+        <Suspense
+          fallback={
+            <main className="app-shell">
+              <section className="nl-card stack-sm">
+                <h1 className="nl-heading">Freshness</h1>
+                <p className="nl-muted">Loading Freshness &amp; Storage tools…</p>
+              </section>
+            </main>
+          }
+        >
+          <LazyFreshnessScreen
+            timers={activeTimers}
+            initialTab="timers"
+            showBottomDock={true}
+            onSelectDockTab={(tab) => {
+              setActiveTab(tab);
+              setStatusNotice(null);
+            }}
+            onOpenScan={() => {
+              setActiveSlot(guessCurrentMealSlot());
+              setDraftItems([]);
+              setStatusNotice(null);
+              setRoute({ name: 'camera' });
+            }}
+            onTimersChanged={refreshHomeData}
+          />
+        </Suspense>
       ) : (
         <TodayHome
           profile={activeProfile}
           todayLogs={todayLogs}
           houseRecipes={houseRecipes}
+          activeTimers={activeTimers}
           seeder={seeder}
           vision={vision}
           visionBannerDismissed={visionBannerDismissed}
@@ -583,11 +668,7 @@ export function App() {
           statusNotice={statusNotice}
           onSelectTab={(tab) => {
             setActiveTab(tab);
-            setStatusNotice(
-              tab === 'freshness'
-                ? 'Freshness & Leftover Timers arrive in M4.'
-                : null,
-            );
+            setStatusNotice(null);
           }}
           onOpenProfileSwitcher={() => setSwitcherOpen(true)}
           onOpenSettings={() => {
@@ -612,6 +693,11 @@ export function App() {
             void handleSelectHouseRecipe(recipe);
           }}
           onOpenManageRecipes={() => setManageRecipesOpen(true)}
+          onQuickExportIcs={(timer) => void handleQuickExportIcs(timer)}
+          onSaveLeftoverFromLog={(log) => {
+            const label = log.items.map((it) => it.display_name).slice(0, 2).join(' + ');
+            setLeftoverModalLabel(label || 'Cooked Leftover');
+          }}
           onDeleteLog={async (logId) => {
             await db.meal_logs.delete(logId);
             await refreshHomeData();
@@ -644,6 +730,18 @@ export function App() {
           }}
           onClose={() => setManageRecipesOpen(false)}
         />
+      ) : null}
+      {leftoverModalLabel !== null ? (
+        <Suspense fallback={null}>
+          <LazyLeftoverQuickModal
+            initialLabel={leftoverModalLabel}
+            onSaveTimer={async (timer) => {
+              await db.freshness_timers.put(timer);
+              await refreshHomeData();
+            }}
+            onClose={() => setLeftoverModalLabel(null)}
+          />
+        </Suspense>
       ) : null}
     </>
   );

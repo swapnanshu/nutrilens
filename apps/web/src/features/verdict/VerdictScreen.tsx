@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { MealSlot, OptionalMicronutrientKey, ProfileRecord } from '@nutrilens/shared';
-import { ArrowLeftIcon, ChevronDownIcon } from '../../components/Icons.js';
+import { ArrowLeftIcon, ChevronDownIcon, ClockIcon } from '../../components/Icons.js';
 import { ProgressMeter } from '../../components/ProgressMeter.js';
 import { formatRange, MEAL_SLOT_LABELS } from '../../lib/date.js';
 import type { VerdictResult } from './verdictEngine.js';
@@ -11,6 +11,8 @@ export interface VerdictScreenProps {
   verdict: VerdictResult;
   onBack: () => void;
   onOpenProfileSwitcher: () => void;
+  onOpenLeftoverTimer: () => void;
+  onOpenPackageDateCheck: () => void;
   onLogMeal: () => Promise<void>;
 }
 
@@ -118,6 +120,8 @@ export function VerdictScreen({
   verdict,
   onBack,
   onOpenProfileSwitcher,
+  onOpenLeftoverTimer,
+  onOpenPackageDateCheck,
   onLogMeal,
 }: VerdictScreenProps) {
   const [microsOpen, setMicrosOpen] = useState(false);
@@ -420,7 +424,16 @@ export function VerdictScreen({
             </button>
 
             {verdict.hasPackagedItem ? (
-              <span className="nl-pill nl-pill-saffron">Verify on physical label</span>
+              <div className="chip-wrap">
+                <span className="nl-pill nl-pill-saffron">Verify on physical label</span>
+                <button
+                  type="button"
+                  className="nl-pill touch-target"
+                  onClick={onOpenPackageDateCheck}
+                >
+                  Check Package Date →
+                </button>
+              </div>
             ) : null}
 
             {microsOpen ? (
@@ -457,8 +470,9 @@ export function VerdictScreen({
       )}
 
       <footer className="sticky-action-dock">
-        <button type="button" className="nl-btn-glass" onClick={onBack}>
-          Adjust
+        <button type="button" className="nl-btn-glass" onClick={onOpenLeftoverTimer}>
+          <ClockIcon />
+          <span>Leftover Timer</span>
         </button>
         <button
           type="button"
