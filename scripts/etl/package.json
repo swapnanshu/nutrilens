@@ -9,7 +9,8 @@
     "test": "vitest run",
     "build-catalog": "tsx src/build-catalog.ts",
     "generate-embeddings": "tsx src/generate-siglip-embeddings.ts",
-    "vision-spike": "tsx src/vision-spike.ts"
+    "vision-spike": "tsx src/vision-spike.ts",
+    "benchmark": "tsx src/benchmark-100-meals.ts"
   },
   "dependencies": {
     "@nutrilens/shared": "*",

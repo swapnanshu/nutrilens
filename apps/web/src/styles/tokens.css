@@ -20,19 +20,20 @@
 
   /* Signal Palette (WCAG 2.2 AA verified on #090C10 / #11161E) */
   --signal-emerald: #10b981;
-  --signal-emerald-cta: #0f9d6e;
+  --signal-emerald-cta: #047857;
   --signal-emerald-text: #34d399;
   --signal-saffron: #f59e0b;
   --signal-saffron-bg: rgba(245, 158, 11, 0.16);
   --signal-saffron-text: #fcd34d;
   --signal-coral: #ef4444;
+  --signal-coral-badge: #dc2626;
   --signal-coral-bg: rgba(239, 68, 68, 0.16);
   --signal-coral-text: #fca5a5;
 
   /* Text */
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-muted: #8395ad;
 
   /* Typography (system fallback, zero external CDN) */
   --font-display: 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;

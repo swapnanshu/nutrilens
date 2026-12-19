@@ -5,6 +5,7 @@ import {
   selectRearCameras,
   triggerTapToFocus,
 } from '../camera/cameraFocus.js';
+import { useEscapeKey } from '../../lib/useEscapeKey.js';
 
 export interface FreshnessCameraModalProps {
   mode: 'package_date_ocr' | 'raw_produce_hint';
@@ -63,6 +64,7 @@ export function FreshnessCameraModal({
   onCapturedBlob,
   onClose,
 }: FreshnessCameraModalProps) {
+  useEscapeKey(true, onClose);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const videoTrackRef = useRef<MediaStreamTrack | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);

@@ -1,5 +1,6 @@
 import type { HouseRecipeRecord } from '@nutrilens/shared';
 import { CloseIcon, StarIcon, TrashIcon } from '../../components/Icons.js';
+import { useEscapeKey } from '../../lib/useEscapeKey.js';
 
 export interface HouseRecipesModalProps {
   recipes: readonly HouseRecipeRecord[];
@@ -14,6 +15,7 @@ export function HouseRecipesModal({
   onDeleteRecipe,
   onClose,
 }: HouseRecipesModalProps) {
+  useEscapeKey(true, onClose);
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Manage House Recipes">
       <div className="sheet-panel stack-md">

@@ -9,6 +9,7 @@ import {
   revokePreparedPlateImage,
 } from '../../lib/imagePrep.js';
 import { ocrLabelWithTier3 } from '../../lib/tier3Vision.js';
+import { useEscapeKey } from '../../lib/useEscapeKey.js';
 import { saveQuickLabelFood } from './barcodeLookup.js';
 
 export interface QuickLabelModalProps {
@@ -24,6 +25,7 @@ const DIET_MARK_OPTIONS = [
 ] as const;
 
 export function QuickLabelModal({ barcode, onSaved, onClose }: QuickLabelModalProps) {
+  useEscapeKey(true, onClose);
   const ocrInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState('');

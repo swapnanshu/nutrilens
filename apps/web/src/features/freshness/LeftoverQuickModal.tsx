@@ -8,6 +8,7 @@ import {
 } from '@nutrilens/shared';
 import { CalendarIcon, CloseIcon } from '../../components/Icons.js';
 import { SlidingGlassTrack } from '../../components/SlidingGlassTrack.js';
+import { useEscapeKey } from '../../lib/useEscapeKey.js';
 import { downloadLeftoverIcs } from './icsDownload.js';
 
 export interface LeftoverQuickModalProps {
@@ -21,6 +22,7 @@ export function LeftoverQuickModal({
   onSaveTimer,
   onClose,
 }: LeftoverQuickModalProps) {
+  useEscapeKey(true, onClose);
   const [label, setLabel] = useState(initialLabel);
   const [category, setCategory] = useState<'cooked_general' | 'cooked_rice'>(() =>
     detectCookedRiceCategory(initialLabel),

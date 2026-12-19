@@ -23,7 +23,9 @@
     "etl:embeddings:dry-run": "npm --workspace=@nutrilens/etl run generate-embeddings -- --dry-run",
     "spike:dry-run": "npm --workspace=@nutrilens/etl run vision-spike -- --dry-run",
     "spike:live": "npm --workspace=@nutrilens/etl run vision-spike -- --live",
-    "spike:verify-kv": "npm --workspace=@nutrilens/etl run vision-spike -- --verify-kv"
+    "spike:verify-kv": "npm --workspace=@nutrilens/etl run vision-spike -- --verify-kv",
+    "benchmark:calibration": "npm --workspace=@nutrilens/etl run benchmark -- --catalog-calibration",
+    "benchmark:score": "npm --workspace=@nutrilens/etl run benchmark --"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

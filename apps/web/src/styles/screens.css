@@ -312,6 +312,12 @@
   border: 1px solid var(--border-card);
 }
 
+.search-bar-wrap:focus-within {
+  outline: 2px solid var(--signal-emerald-text);
+  outline-offset: 2px;
+  border-color: var(--signal-emerald);
+}
+
 .search-bar-icon {
   color: var(--text-secondary);
   flex-shrink: 0;
@@ -1051,9 +1057,9 @@
   height: 18px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  background: var(--signal-coral);
+  background: var(--signal-coral-badge);
   color: #ffffff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;

@@ -1,5 +1,6 @@
 import type { ProfileRecord } from '@nutrilens/shared';
 import { CloseIcon, PlusIcon } from '../../components/Icons.js';
+import { useEscapeKey } from '../../lib/useEscapeKey.js';
 
 export interface ProfileSwitcherSheetProps {
   profiles: readonly ProfileRecord[];
@@ -29,6 +30,7 @@ export function ProfileSwitcherSheet({
   onAddMember,
   onClose,
 }: ProfileSwitcherSheetProps) {
+  useEscapeKey(true, onClose);
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Switch family profile">
       <div className="sheet-panel stack-md">
