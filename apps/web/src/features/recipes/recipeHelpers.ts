@@ -1,6 +1,7 @@
 import {
   DEFAULT_VESSEL_CALIBRATION,
   resolveFoodPortionProfile,
+  type Confidence,
   type DietTag,
   type FoodRecord,
   type HouseholdUnit,
@@ -19,6 +20,8 @@ export interface ConfirmDraftItem {
   oil_tsp_override?: number;
   custom_grams_per_unit?: number;
   from_house_recipe?: string;
+  is_restaurant_guess?: boolean;
+  cloud_confidence?: Confidence;
 }
 
 export function createDraftItemFromFood(

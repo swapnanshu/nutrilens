@@ -1,0 +1,16 @@
+name = "nutrilens"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"
+
+[ai]
+binding = "AI"
+
+[[kv_namespaces]]
+binding = "QUOTA_KV"
+id = "a3c3e976fb7a42b7a07d9a7d1e343477"
+
+[vars]
+DAILY_NEURON_LIMIT = "9000"
+DEFAULT_TOKEN_DAILY_LIMIT = "15"
+VLM_MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"
+ESTIMATED_NEURONS_PER_CALL = "15"

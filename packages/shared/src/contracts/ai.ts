@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FORBIDDEN_COPY_REGEX } from '../freshness/timers.js';
 
 /**
  * Locked after M0B 21-photo Cloudflare Workers AI Vision Spike (Dec 2026).
@@ -13,7 +14,7 @@ export const VLM_CONFIG = {
   BYOK_GEMINI_MODEL_ID: 'gemini-3.5-flash-lite',
   MODEL_OPTIONS: {
     max_tokens: 700,
-    temperature: 0.1,
+    temperature: 0,
     chat_template_kwargs: { enable_thinking: false },
   },
   MEAL_DECOMPOSITION_PROMPT: `You are a structured Indian food identification engine for a pre-meal food tracker.
@@ -166,3 +167,116 @@ export const RelayErrorSchema = z
   })
   .strict();
 export type RelayError = z.infer<typeof RelayErrorSchema>;
+
+export type StrictJsonParseResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; reason: string; forbiddenCopyViolation?: boolean };
+
+/**
+ * Extracts a JSON object from raw VLM output, tolerating optional markdown code fences.
+ */
+export function extractJsonObject(
+  rawText: string,
+): { ok: true; value: unknown } | { ok: false; reason: string } {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { ok: false, reason: 'Empty model response' };
+  }
+
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fenceMatch?.[1]?.trim() ?? trimmed;
+
+  const firstBrace = candidate.indexOf('{');
+  const lastBrace = candidate.lastIndexOf('}');
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    return { ok: false, reason: 'No JSON object boundaries found in response' };
+  }
+
+  try {
+    return { ok: true, value: JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as unknown };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: `JSON.parse failed: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+/**
+ * Strictly validates raw VLM meal decomposition output against AnalyzeMealResponseSchema
+ * (.strict()) + forbidden-copy guardrail. Rejects any hallucinated calories/macros.
+ */
+export function parseStrictMealResponse(
+  rawText: string,
+  provider: 'cloudflare_ai' | 'byok_gemini',
+): StrictJsonParseResult<AnalyzeMealResponse> {
+  if (FORBIDDEN_COPY_REGEX.test(rawText)) {
+    return {
+      ok: false,
+      reason: 'Model output violated forbidden safety/medical copy guardrail',
+      forbiddenCopyViolation: true,
+    };
+  }
+
+  const extracted = extractJsonObject(rawText);
+  if (!extracted.ok) {
+    return { ok: false, reason: extracted.reason };
+  }
+
+  if (
+    typeof extracted.value !== 'object' ||
+    extracted.value === null ||
+    Array.isArray(extracted.value)
+  ) {
+    return { ok: false, reason: 'Parsed JSON is not an object' };
+  }
+
+  const parsed = AnalyzeMealResponseSchema.safeParse({
+    ...(extracted.value as Record<string, unknown>),
+    provider,
+  });
+
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    return {
+      ok: false,
+      reason: firstIssue
+        ? `Invalid meal JSON at ${firstIssue.path.join('.') || '<root>'}: ${firstIssue.message}`
+        : 'Invalid meal JSON schema',
+    };
+  }
+
+  return { ok: true, data: parsed.data };
+}
+
+/**
+ * Strictly validates raw VLM nutrition label OCR output against OcrLabelResponseSchema
+ * (.strict()) + forbidden-copy guardrail.
+ */
+export function parseStrictOcrResponse(rawText: string): StrictJsonParseResult<OcrLabelResponse> {
+  if (FORBIDDEN_COPY_REGEX.test(rawText)) {
+    return {
+      ok: false,
+      reason: 'Model output violated forbidden safety/medical copy guardrail',
+      forbiddenCopyViolation: true,
+    };
+  }
+
+  const extracted = extractJsonObject(rawText);
+  if (!extracted.ok) {
+    return { ok: false, reason: extracted.reason };
+  }
+
+  const parsed = OcrLabelResponseSchema.safeParse(extracted.value);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    return {
+      ok: false,
+      reason: firstIssue
+        ? `Invalid OCR JSON at ${firstIssue.path.join('.') || '<root>'}: ${firstIssue.message}`
+        : 'Invalid OCR JSON schema',
+    };
+  }
+
+  return { ok: true, data: parsed.data };
+}

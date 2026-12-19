@@ -55,6 +55,8 @@ function drawAndExportCanvas(
   }
 
   // Drawing onto a fresh canvas strips all EXIF/GPS/camera metadata automatically.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, width, height);
   const imageData = ctx.getImageData(0, 0, width, height);
 
@@ -128,4 +130,66 @@ export function revokePreparedPlateImage(image: PreparedPlateImage | null | unde
   if (image?.previewUrl) {
     URL.revokeObjectURL(image.previewUrl);
   }
+}
+
+export const MAX_CLOUD_IMAGE_BASE64_LEN = 200_000; // <= ~150 KB binary JPEG ceiling
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      if (commaIdx === -1) {
+        reject(new Error('Failed to encode image as base64'));
+        return;
+      }
+      resolve(result.slice(commaIdx + 1));
+    };
+    reader.onerror = () => reject(new Error('Failed to read JPEG blob'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function reencodeRgbaToJpegBlob(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  quality: number,
+): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return Promise.reject(new Error('Canvas 2D context unavailable'));
+  const imgData = new ImageData(new Uint8ClampedArray(rgba), width, height);
+  ctx.putImageData(imgData, 0, 0);
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Failed to re-encode JPEG'))),
+      'image/jpeg',
+      quality,
+    );
+  });
+}
+
+/**
+ * Encodes an already-resized, EXIF-stripped PreparedPlateImage to base64 JPEG
+ * guaranteed to fit within the <=150 KB (~200k base64 chars) cloud payload ceiling.
+ */
+export async function encodePreparedImageToBase64(image: PreparedPlateImage): Promise<string> {
+  let base64 = await blobToBase64(image.blob);
+  if (base64.length <= MAX_CLOUD_IMAGE_BASE64_LEN) {
+    return base64;
+  }
+
+  for (const q of [0.72, 0.58, 0.45]) {
+    const smallerBlob = await reencodeRgbaToJpegBlob(image.rgba, image.width, image.height, q);
+    base64 = await blobToBase64(smallerBlob);
+    if (base64.length <= MAX_CLOUD_IMAGE_BASE64_LEN) {
+      return base64;
+    }
+  }
+
+  throw new Error('Compressed plate image exceeds 150 KB cloud limit');
 }

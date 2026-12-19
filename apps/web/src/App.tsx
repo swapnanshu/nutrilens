@@ -41,9 +41,15 @@ import { useVisionModel } from './features/vision-t2/useVisionModel.js';
 import { analyzePlateWithTier2 } from './features/vision-t2/visionService.js';
 import { getTodayIso, guessCurrentMealSlot } from './lib/date.js';
 import {
+  encodePreparedImageToBase64,
   revokePreparedPlateImage,
   type PreparedPlateImage,
 } from './lib/imagePrep.js';
+import {
+  analyzeMealWithTier3,
+  hasAnyCloudConfig,
+  loadCloudAuthConfig,
+} from './lib/tier3Vision.js';
 
 type RouteView =
   | { name: 'home' }
@@ -79,6 +85,7 @@ export function App() {
   >(null);
   const bootLaunchAppliedRef = useRef(false);
   const activeCaptureSeqRef = useRef(0);
+  const plateUserEditedRef = useRef(false);
 
   const todayIso = getTodayIso();
   const activeProfile = profilesState.activeProfile;
@@ -195,6 +202,7 @@ export function App() {
 
   async function applyVisionChipToDraft(chip: VisionCandidateChip) {
     if (!activeProfile) return;
+    plateUserEditedRef.current = true;
     if (chip.kind === 'house_recipe' && chip.recipe) {
       const expanded = await expandHouseRecipeToDraftItems(db, chip.recipe);
       if (expanded.length > 0) {
@@ -220,6 +228,8 @@ export function App() {
     }
     const seq = activeCaptureSeqRef.current + 1;
     activeCaptureSeqRef.current = seq;
+    plateUserEditedRef.current = false;
+    const captureSlot = guessCurrentMealSlot();
 
     setPlateSession((prev) => {
       if (prev) revokePreparedPlateImage(prev.image);
@@ -234,63 +244,152 @@ export function App() {
         durationMs: null,
         hasEmbedding: false,
         needsDownload: false,
+        cloudRefining: false,
+        cloudSlowHint: false,
+        cloudProvider: null,
+        cloudDurationMs: null,
+        cloudLocalModePill: null,
         embedding: null,
         userEdited: false,
       };
     });
-    setActiveSlot(guessCurrentMealSlot());
+    setActiveSlot(captureSlot);
     setDraftItems([]);
     setRoute({ name: 'confirm' });
 
-    const res = await analyzePlateWithTier2(db, image, activeProfile, vision.capabilities ?? undefined);
-    if (activeCaptureSeqRef.current !== seq) return;
-
-    if (res.status === 'ok') {
-      const topChip = res.chips[0] ?? null;
-      let initialDrafts: ConfirmDraftItem[] = [];
-      if (topChip?.kind === 'house_recipe' && topChip.recipe) {
-        initialDrafts = await expandHouseRecipeToDraftItems(db, topChip.recipe);
-      } else if (topChip?.kind === 'food' && topChip.food) {
-        initialDrafts = [createDraftItemFromFood(topChip.food, activeProfile.vessel_calibration)];
-      }
+    // Launch Tier 2 on-device SigLIP and Tier 3 Cloud VLM multi-dish thali refinement in parallel
+    const tier2Promise = (async () => {
+      const res = await analyzePlateWithTier2(
+        db,
+        image,
+        activeProfile,
+        vision.capabilities ?? undefined,
+      );
       if (activeCaptureSeqRef.current !== seq) return;
 
-      setDraftItems((prev) => (prev.length === 0 ? initialDrafts : prev));
+      if (res.status === 'ok') {
+        const topChip = res.chips[0] ?? null;
+        let initialDrafts: ConfirmDraftItem[] = [];
+        if (topChip?.kind === 'house_recipe' && topChip.recipe) {
+          initialDrafts = await expandHouseRecipeToDraftItems(db, topChip.recipe);
+        } else if (topChip?.kind === 'food' && topChip.food) {
+          initialDrafts = [createDraftItemFromFood(topChip.food, activeProfile.vessel_calibration)];
+        }
+        if (activeCaptureSeqRef.current !== seq) return;
+
+        if (!plateUserEditedRef.current) {
+          setDraftItems((prev) => (prev.length === 0 ? initialDrafts : prev));
+        }
+        setPlateSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                analyzing: false,
+                chips: res.chips,
+                selectedChipId: prev.userEdited ? prev.selectedChipId : (topChip?.id ?? null),
+                statusMessage:
+                  res.chips.length === 0 && !prev.cloudRefining
+                    ? 'No close catalog match found — search or add a dish below.'
+                    : null,
+                backend: res.backend,
+                durationMs: res.durationMs,
+                hasEmbedding: res.embedding !== null,
+                needsDownload: false,
+                embedding: res.embedding,
+              }
+            : null,
+        );
+        return;
+      }
+
       setPlateSession((prev) =>
         prev
           ? {
               ...prev,
               analyzing: false,
-              chips: res.chips,
-              selectedChipId: prev.userEdited ? prev.selectedChipId : (topChip?.id ?? null),
-              statusMessage:
-                res.chips.length === 0
-                  ? 'No close catalog match found — search or add a dish below.'
-                  : null,
-              backend: res.backend,
-              durationMs: res.durationMs,
-              hasEmbedding: res.embedding !== null,
-              needsDownload: false,
-              embedding: res.embedding,
+              chips: [],
+              statusMessage: res.message ?? 'Search or add dishes manually below.',
+              needsDownload: res.status === 'not_downloaded',
+              hasEmbedding: false,
+              embedding: null,
             }
           : null,
       );
-      return;
-    }
+    })();
 
-    setPlateSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            analyzing: false,
-            chips: [],
-            statusMessage: res.message ?? 'Search or add dishes manually below.',
-            needsDownload: res.status === 'not_downloaded',
-            hasEmbedding: false,
-            embedding: null,
-          }
-        : null,
-    );
+    const tier3Promise = (async () => {
+      const auth = await loadCloudAuthConfig(db);
+      if (activeCaptureSeqRef.current !== seq) return;
+      if (!hasAnyCloudConfig(auth)) return;
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setPlateSession((prev) =>
+          prev ? { ...prev, cloudRefining: false, cloudLocalModePill: 'Offline / Local mode' } : null,
+        );
+        return;
+      }
+
+      setPlateSession((prev) =>
+        prev ? { ...prev, cloudRefining: true, cloudSlowHint: false, cloudLocalModePill: null } : null,
+      );
+
+      let imageBase64: string;
+      try {
+        imageBase64 = await encodePreparedImageToBase64(image);
+      } catch {
+        if (activeCaptureSeqRef.current !== seq) return;
+        setPlateSession((prev) =>
+          prev ? { ...prev, cloudRefining: false, cloudLocalModePill: 'Local mode' } : null,
+        );
+        return;
+      }
+
+      const cloudRes = await analyzeMealWithTier3(db, {
+        imageBase64,
+        profile: activeProfile,
+        mealSlot: captureSlot,
+        onSlowHint: () => {
+          if (activeCaptureSeqRef.current !== seq) return;
+          setPlateSession((prev) => (prev ? { ...prev, cloudSlowHint: true } : null));
+        },
+      });
+      if (activeCaptureSeqRef.current !== seq) return;
+
+      if (cloudRes.status === 'ok') {
+        if (!plateUserEditedRef.current && cloudRes.draftItems.length > 0) {
+          setDraftItems(cloudRes.draftItems);
+        }
+        setPlateSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                cloudRefining: false,
+                cloudSlowHint: false,
+                cloudProvider: cloudRes.provider,
+                cloudDurationMs: cloudRes.durationMs,
+                statusMessage: cloudRes.draftItems.length > 0 ? null : prev.statusMessage,
+              }
+            : null,
+        );
+        return;
+      }
+
+      setPlateSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              cloudRefining: false,
+              cloudSlowHint: false,
+              cloudLocalModePill:
+                cloudRes.status === 'quota_exhausted'
+                  ? 'Local mode (quota cap)'
+                  : 'Offline / Local mode',
+            }
+          : null,
+      );
+    })();
+
+    await Promise.allSettled([tier2Promise, tier3Promise]);
   }
 
   async function handleLogMeal() {
@@ -386,6 +485,7 @@ export function App() {
           onSelectVisionChip={(chip) => void applyVisionChipToDraft(chip)}
           onDownloadVision={() => void vision.downloadNow()}
           onUpdateUnit={(draftId, nextUnit: HouseholdUnit) => {
+            plateUserEditedRef.current = true;
             setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) =>
               prev.map((item) => {
@@ -412,12 +512,14 @@ export function App() {
             );
           }}
           onUpdateQty={(draftId, nextQty) => {
+            plateUserEditedRef.current = true;
             setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) =>
               prev.map((item) => (item.draft_id === draftId ? { ...item, qty: nextQty } : item)),
             );
           }}
           onUpdateOil={(draftId, nextOil: OilLevel) => {
+            plateUserEditedRef.current = true;
             setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) =>
               prev.map((item) =>
@@ -428,6 +530,7 @@ export function App() {
             );
           }}
           onUpdateOilTspOverride={(draftId, nextTsp: number) => {
+            plateUserEditedRef.current = true;
             setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) =>
               prev.map((item) =>
@@ -438,6 +541,8 @@ export function App() {
             );
           }}
           onRemoveItem={(draftId) => {
+            plateUserEditedRef.current = true;
+            setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) => {
               const next = prev.filter((item) => item.draft_id !== draftId);
               if (next.length === 0 && !plateSession) setRoute({ name: 'home' });

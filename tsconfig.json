@@ -3,6 +3,7 @@
   "references": [
     { "path": "packages/shared" },
     { "path": "scripts/etl" },
-    { "path": "apps/web" }
+    { "path": "apps/web" },
+    { "path": "workers/relay" }
   ]
 }

@@ -13,6 +13,7 @@ export default defineConfig({
       'scripts/*/src/**/*.test.ts',
       'apps/*/src/**/*.test.ts',
       'apps/*/src/**/*.test.tsx',
+      'workers/*/src/**/*.test.ts',
     ],
     environment: 'node',
   },

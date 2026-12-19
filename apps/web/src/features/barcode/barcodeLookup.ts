@@ -208,12 +208,15 @@ export interface QuickLabelInput {
   protein_per_100g: number;
   carbs_per_100g: number;
   fat_per_100g: number;
+  fibre_g_per_100g?: number | null;
   sodium_mg_per_100g: number | null;
+  added_sugar_g_per_100g?: number | null;
+  allergen_tags?: string[];
   diet_tag: 'veg' | 'egg' | 'non_veg';
 }
 
 /**
- * Persists a user-entered 5-field packaged nutrition label permanently to IndexedDB
+ * Persists a user-entered or OCR-verified packaged nutrition label permanently to IndexedDB
  * as `source: 'user_label'` (protected from OFF backfill overwrites).
  */
 export async function saveQuickLabelFood(
@@ -230,6 +233,10 @@ export async function saveQuickLabelFood(
     ? `lbl:${cleanedBarcode}`
     : `lbl:${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
+  const cleanedAllergens = (input.allergen_tags ?? [])
+    .map((a) => a.trim().toLowerCase())
+    .filter((a) => a.length > 0);
+
   const record = normalizeFoodForStorage(
     FoodRecordSchema.parse({
       id,
@@ -240,6 +247,7 @@ export async function saveQuickLabelFood(
       aliases: [trimmedName.toLowerCase()],
       cuisine_tags: ['packaged_india'],
       diet_tags: [input.diet_tag],
+      ...(cleanedAllergens.length > 0 ? { allergen_tags: Array.from(new Set(cleanedAllergens)) } : {}),
       default_unit: 'g',
       grams_per_unit: Math.min(1000, Math.max(5, input.serving_g)),
       nutrients_per_100g: {
@@ -247,12 +255,18 @@ export async function saveQuickLabelFood(
         protein_g: Math.min(100, Math.max(0, input.protein_per_100g)),
         carbs_g: Math.min(100, Math.max(0, input.carbs_per_100g)),
         fat_g: Math.min(100, Math.max(0, input.fat_per_100g)),
-        fibre_g: null, // Unreported — NEVER zero-filled
+        fibre_g:
+          input.fibre_g_per_100g === undefined || input.fibre_g_per_100g === null
+            ? null
+            : Math.min(100, Math.max(0, input.fibre_g_per_100g)),
         sodium_mg:
           input.sodium_mg_per_100g === null
             ? null
             : Math.min(50_000, Math.max(0, input.sodium_mg_per_100g)),
-        added_sugar_g: null,
+        added_sugar_g:
+          input.added_sugar_g_per_100g === undefined || input.added_sugar_g_per_100g === null
+            ? null
+            : Math.min(100, Math.max(0, input.added_sugar_g_per_100g)),
         iron_mg: null,
         calcium_mg: null,
         vit_c_mg: null,

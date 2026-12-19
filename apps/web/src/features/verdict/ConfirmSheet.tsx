@@ -30,6 +30,11 @@ export interface ConfirmPlateVisionSession {
   durationMs: number | null;
   hasEmbedding: boolean;
   needsDownload: boolean;
+  cloudRefining?: boolean;
+  cloudSlowHint?: boolean;
+  cloudProvider?: 'cloudflare_ai' | 'byok_gemini' | null;
+  cloudDurationMs?: number | null;
+  cloudLocalModePill?: string | null;
 }
 
 export interface ConfirmSheetProps {
@@ -134,6 +139,20 @@ export function ConfirmSheet({
                 <span className="nl-pill nl-pill-emerald tnum">
                   SigLIP ({visionSession.backend === 'webgpu' ? 'WebGPU' : 'WASM'}) ·{' '}
                   {visionSession.durationMs} ms
+                </span>
+              ) : null}
+              {visionSession?.cloudRefining ? (
+                <span className="nl-pill nl-pill-saffron" aria-live="polite">
+                  {visionSession.cloudSlowHint ? 'Still refining thali…' : 'Refining thali…'}
+                </span>
+              ) : visionSession?.cloudProvider ? (
+                <span className="nl-pill nl-pill-emerald tnum">
+                  {visionSession.cloudProvider === 'byok_gemini' ? 'BYOK Gemini' : 'Cloud Thali'}
+                  {visionSession.cloudDurationMs ? ` · ${(visionSession.cloudDurationMs / 1000).toFixed(1)}s` : ''}
+                </span>
+              ) : visionSession?.cloudLocalModePill ? (
+                <span className="nl-pill" aria-live="polite">
+                  {visionSession.cloudLocalModePill}
                 </span>
               ) : null}
             </div>

@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
-import type { MealSplits, ProfileRecord } from '@nutrilens/shared';
-import { ArrowLeftIcon, ShieldIcon } from '../../components/Icons.js';
+import { useEffect, useRef, useState } from 'react';
+import { VLM_CONFIG, type MealSplits, type ProfileRecord } from '@nutrilens/shared';
+import { ArrowLeftIcon, CloseIcon, ShieldIcon } from '../../components/Icons.js';
 import { ProgressMeter } from '../../components/ProgressMeter.js';
 import { SlidingGlassTrack } from '../../components/SlidingGlassTrack.js';
 import { db } from '../../db/schema.js';
 import type { CatalogSeederState } from '../../db/useCatalogSeeder.js';
+import { hasActiveByokConfig, loadCloudAuthConfig } from '../../lib/tier3Vision.js';
 import type { VisionModelState } from '../vision-t2/useVisionModel.js';
 
 export interface SettingsScreenProps {
@@ -68,6 +69,80 @@ export function SettingsScreen({
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
+
+  // M3 Cloud Relay Token & BYOK Gemini state
+  const [relayTokenSaved, setRelayTokenSaved] = useState(false);
+  const [relayTokenInput, setRelayTokenInput] = useState('');
+  const [relayTokenOpen, setRelayTokenOpen] = useState(false);
+  const [cloudStatusMsg, setCloudStatusMsg] = useState<string | null>(null);
+
+  const [byokActive, setByokActive] = useState(false);
+  const [byokConsentTs, setByokConsentTs] = useState<number | null>(null);
+  const [byokInput, setByokInput] = useState('');
+  const [byokConsentModalOpen, setByokConsentModalOpen] = useState(false);
+  const [byokError, setByokError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadCloudAuthConfig(db).then((cfg) => {
+      if (cancelled) return;
+      setRelayTokenSaved(Boolean(cfg.familyToken));
+      setByokActive(hasActiveByokConfig(cfg));
+      setByokConsentTs(cfg.byokConsentTs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleSaveFamilyToken() {
+    const trimmed = relayTokenInput.trim();
+    if (trimmed.length < 8) {
+      setCloudStatusMsg('Enter a valid Family Relay Token (min 8 characters).');
+      return;
+    }
+    await db.settings.put({ key: 'family_token', value: trimmed });
+    setRelayTokenSaved(true);
+    setRelayTokenInput('');
+    setRelayTokenOpen(false);
+    setCloudStatusMsg('Family Relay Token saved locally (15 cloud calls/day cap).');
+  }
+
+  async function handleClearFamilyToken() {
+    await db.settings.delete('family_token');
+    setRelayTokenSaved(false);
+    setRelayTokenInput('');
+    setRelayTokenOpen(false);
+    setCloudStatusMsg('Family Relay Token removed from this device.');
+  }
+
+  async function handleConfirmByokConsentAndSave() {
+    setByokError(null);
+    const trimmed = byokInput.trim();
+    if (trimmed.length < 16) {
+      setByokError('Paste a valid Google AI Studio API key (min 16 characters).');
+      return;
+    }
+    const ts = Date.now();
+    await db.settings.bulkPut([
+      { key: 'byok_gemini_key', value: trimmed },
+      { key: 'byok_consent_ts', value: ts },
+    ]);
+    setByokActive(true);
+    setByokConsentTs(ts);
+    setByokInput('');
+    setByokConsentModalOpen(false);
+    setCloudStatusMsg(`BYOK Gemini (${VLM_CONFIG.BYOK_GEMINI_MODEL_ID}) enabled locally.`);
+  }
+
+  async function handleClearByokKey() {
+    await db.settings.bulkDelete(['byok_gemini_key', 'byok_consent_ts']);
+    setByokActive(false);
+    setByokConsentTs(null);
+    setByokInput('');
+    setByokConsentModalOpen(false);
+    setCloudStatusMsg('BYOK Gemini key & consent cleared from this device.');
+  }
 
   const splitSum = splits.breakfast + splits.lunch + splits.snack + splits.dinner;
 
@@ -351,13 +426,128 @@ export function SettingsScreen({
           ) : null}
         </div>
 
-        <div className="settings-row">
-          <div className="stack-xs">
-            <span className="hit-title">Family Relay Token &amp; BYOK Gemini</span>
-            <span className="field-note">Multi-dish thali decomposition &amp; label OCR</span>
+        {/* Family Relay Token (Cloudflare Worker Tier 3) */}
+        <div className="stack-sm">
+          <div className="settings-row">
+            <div className="stack-xs">
+              <span className="hit-title">Family Relay Token</span>
+              <span className="field-note">
+                Multi-dish thali decomposition &amp; label OCR · 15 calls/day · ≤512 px EXIF-stripped
+              </span>
+            </div>
+            <span className={relayTokenSaved ? 'nl-pill nl-pill-emerald' : 'nl-pill'}>
+              {relayTokenSaved ? 'Active' : 'Not set'}
+            </span>
           </div>
-          <span className="nl-pill">M3</span>
+
+          <div className="sheet-actions">
+            <button
+              type="button"
+              className="nl-btn-glass"
+              onClick={() => {
+                setCloudStatusMsg(null);
+                setRelayTokenOpen((v) => !v);
+              }}
+            >
+              {relayTokenSaved ? 'Update Token' : 'Add Family Token'}
+            </button>
+            {relayTokenSaved ? (
+              <button
+                type="button"
+                className="nl-btn-glass"
+                onClick={() => void handleClearFamilyToken()}
+              >
+                Remove Token
+              </button>
+            ) : null}
+          </div>
+
+          {relayTokenOpen ? (
+            <div className="backup-panel stack-sm">
+              <label className="field-group">
+                <span className="field-label">Admin-Issued Family Token</span>
+                <input
+                  type="password"
+                  className="nl-input"
+                  placeholder="Paste your family relay token"
+                  aria-label="Family relay token"
+                  value={relayTokenInput}
+                  onChange={(e) => setRelayTokenInput(e.target.value)}
+                />
+              </label>
+              <div className="sheet-actions">
+                <button
+                  type="button"
+                  className="nl-btn-glass"
+                  onClick={() => {
+                    setRelayTokenOpen(false);
+                    setRelayTokenInput('');
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="nl-btn-primary"
+                  onClick={() => void handleSaveFamilyToken()}
+                >
+                  Save Token
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
+
+        {/* Optional BYOK Gemini Flash-Lite with explicit India privacy consent gate */}
+        <div className="stack-sm">
+          <div className="settings-row">
+            <div className="stack-xs">
+              <span className="hit-title">BYOK Gemini ({VLM_CONFIG.BYOK_GEMINI_MODEL_ID})</span>
+              <span className="field-note">
+                Optional personal Google AI Studio key · stored strictly in IndexedDB
+              </span>
+            </div>
+            <span className={byokActive ? 'nl-pill nl-pill-emerald' : 'nl-pill'}>
+              {byokActive ? 'Enabled' : 'Off'}
+            </span>
+          </div>
+
+          <div className="sheet-actions">
+            <button
+              type="button"
+              className="nl-btn-glass"
+              onClick={() => {
+                setByokError(null);
+                setCloudStatusMsg(null);
+                setByokConsentModalOpen(true);
+              }}
+            >
+              {byokActive ? 'Update BYOK Key' : 'Enable BYOK Gemini'}
+            </button>
+            {byokActive ? (
+              <button
+                type="button"
+                className="nl-btn-glass"
+                onClick={() => void handleClearByokKey()}
+              >
+                Disable &amp; Clear
+              </button>
+            ) : null}
+          </div>
+
+          {byokConsentTs ? (
+            <p className="field-note">
+              Consent recorded on {new Date(byokConsentTs).toLocaleDateString('en-IN')}. Falls back
+              to Family Relay / Local mode on 429.
+            </p>
+          ) : null}
+        </div>
+
+        {cloudStatusMsg ? (
+          <p className="nl-pill nl-pill-emerald" aria-live="polite">
+            {cloudStatusMsg}
+          </p>
+        ) : null}
       </section>
 
       {/* Card 4: Backup & Storage */}
@@ -490,6 +680,78 @@ export function SettingsScreen({
           always verify packaged allergens and ingredients on the physical label.
         </p>
       </section>
+
+      {byokConsentModalOpen ? (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="BYOK Gemini India Data-Training Consent"
+        >
+          <div className="sheet-panel stack-md">
+            <div className="row-between">
+              <h2 className="nl-heading">BYOK Gemini Privacy Notice</h2>
+              <button
+                type="button"
+                className="nl-icon-btn"
+                aria-label="Close BYOK dialog"
+                onClick={() => setByokConsentModalOpen(false)}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            <span className="nl-pill nl-pill-saffron">Explicit Opt-In Required (India Free Tier)</span>
+
+            <p className="field-note">
+              Your personal Google AI Studio key ({VLM_CONFIG.BYOK_GEMINI_MODEL_ID}) is stored only
+              in this browser&apos;s IndexedDB and sent directly to Google when you capture a meal
+              or label.
+            </p>
+            <p className="field-note">
+              <strong>Important disclosure:</strong> On Google&apos;s unpaid AI Studio tier in
+              India, submitted prompts and resized meal/label photos may be used by Google for
+              product improvement and human review. Photos are resized to ≤512 px with EXIF/GPS
+              stripped before sending, and never include your profile or health data.
+            </p>
+
+            <label className="field-group">
+              <span className="field-label">Google AI Studio API Key</span>
+              <input
+                type="password"
+                className="nl-input"
+                placeholder="AIza…"
+                aria-label="Google AI Studio API Key"
+                value={byokInput}
+                onChange={(e) => setByokInput(e.target.value)}
+              />
+            </label>
+
+            {byokError ? (
+              <p className="nl-pill nl-pill-coral" role="alert">
+                {byokError}
+              </p>
+            ) : null}
+
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="nl-btn-glass"
+                onClick={() => setByokConsentModalOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="nl-btn-primary"
+                onClick={() => void handleConfirmByokConsentAndSave()}
+              >
+                I Understand &amp; Save Key
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

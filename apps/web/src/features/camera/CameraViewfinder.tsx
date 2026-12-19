@@ -19,6 +19,11 @@ import { getBarcodeDetector, hasNativeBarcodeDetector } from '../barcode/barcode
 import { QuickLabelModal } from '../barcode/QuickLabelModal.js';
 import { useSpeechSearch } from '../search/useSpeechSearch.js';
 import type { VisionModelState } from '../vision-t2/useVisionModel.js';
+import {
+  enableContinuousAutofocus,
+  selectRearCameras,
+  triggerTapToFocus,
+} from './cameraFocus.js';
 
 export interface CameraViewfinderProps {
   profile: ProfileRecord;
@@ -49,10 +54,15 @@ export function CameraViewfinder({
 }: CameraViewfinderProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const focusTimerRef = useRef<number | null>(null);
   const busyBarcodeRef = useRef(false);
   const lastCodeRef = useRef<string | null>(null);
 
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('initializing');
+  const [rearDevices, setRearDevices] = useState<MediaDeviceInfo[]>([]);
+  const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
+  const [focusReticle, setFocusReticle] = useState<{ x: number; y: number } | null>(null);
   const [scanMessage, setScanMessage] = useState<string>(
     hasNativeBarcodeDetector() ? 'Barcode ready' : 'Barcode ready (WASM)',
   );
@@ -92,7 +102,7 @@ export function CameraViewfinder({
     [onBarcodeFoodFound],
   );
 
-  // Start rear camera stream
+  // Start rear camera stream with high-res + continuous autofocus + main rear lens selection
   useEffect(() => {
     let active = true;
     let stream: MediaStream | null = null;
@@ -103,19 +113,53 @@ export function CameraViewfinder({
         return;
       }
       try {
+        const videoConstraints: MediaTrackConstraints = activeDeviceId
+          ? {
+              deviceId: { exact: activeDeviceId },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            }
+          : {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            };
+
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
+          video: videoConstraints,
           audio: false,
         });
         if (!active) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
+
+        const track = stream.getVideoTracks()[0] ?? null;
+        videoTrackRef.current = track;
+
+        if (track) {
+          await enableContinuousAutofocus(track);
+        }
+
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => undefined);
         }
         setCameraStatus('live');
+
+        // Enumerate rear lenses once permission is granted; switch away from fixed-focus ultrawide if needed
+        if (navigator.mediaDevices.enumerateDevices) {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          if (!active) return;
+          const selection = selectRearCameras(devices);
+          setRearDevices(selection.rearDevices);
+          const currentId = track?.getSettings().deviceId ?? null;
+          if (!activeDeviceId && selection.preferredDeviceId && currentId && currentId !== selection.preferredDeviceId) {
+            setActiveDeviceId(selection.preferredDeviceId);
+          } else if (!activeDeviceId && currentId) {
+            setActiveDeviceId(currentId);
+          }
+        }
       } catch (err) {
         if (!active) return;
         const name = err instanceof DOMException ? err.name : '';
@@ -127,9 +171,42 @@ export function CameraViewfinder({
 
     return () => {
       active = false;
+      videoTrackRef.current = null;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [activeDeviceId]);
+
+  function handleCycleRearLens() {
+    if (rearDevices.length < 2) return;
+    const currentIdx = rearDevices.findIndex((d) => d.deviceId === activeDeviceId);
+    const nextIdx = (currentIdx + 1) % rearDevices.length;
+    const nextDevice = rearDevices[nextIdx];
+    if (nextDevice) {
+      setActiveDeviceId(nextDevice.deviceId);
+    }
+  }
+
+  function handleTapToFocus(e: React.PointerEvent<HTMLVideoElement>) {
+    if (cameraStatus !== 'live') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const normX = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const normY = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+
+    setFocusReticle({ x: normX, y: normY });
+    if (focusTimerRef.current !== null) {
+      window.clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = window.setTimeout(() => {
+      setFocusReticle(null);
+      focusTimerRef.current = null;
+    }, 900);
+
+    const track = videoTrackRef.current;
+    if (track) {
+      void triggerTapToFocus(track, normX, normY);
+    }
+  }
 
   // Continuous barcode detection loop when camera stream is live
   useEffect(() => {
@@ -222,7 +299,8 @@ export function CameraViewfinder({
             playsInline
             muted
             autoPlay
-            aria-label="Live camera viewfinder"
+            aria-label="Live camera viewfinder — tap to focus"
+            onPointerDown={handleTapToFocus}
           />
         ) : (
           <div className="camera-fallback">
@@ -268,6 +346,22 @@ export function CameraViewfinder({
 
         <div className="camera-brackets" aria-hidden="true" />
 
+        {focusReticle ? (
+          <svg
+            className="camera-focus-overlay"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <circle
+              className="camera-focus-ring"
+              cx={Math.round(focusReticle.x * 1000) / 10}
+              cy={Math.round(focusReticle.y * 1000) / 10}
+              r="5"
+            />
+          </svg>
+        ) : null}
+
         {/* Top Frosted-Glass HUD */}
         <header className="camera-top-hud">
           <button
@@ -308,13 +402,26 @@ export function CameraViewfinder({
               <span className="status-dot" aria-hidden="true" />
               <span>{scanMessage}</span>
             </span>
-            <button
-              type="button"
-              className="nl-pill hud-pill touch-target"
-              onClick={() => setManualOpen((v) => !v)}
-            >
-              {manualOpen ? 'Hide Barcode' : 'Type Barcode'}
-            </button>
+            <div className="row-compact">
+              {rearDevices.length > 1 ? (
+                <button
+                  type="button"
+                  className="nl-pill hud-pill touch-target tnum"
+                  aria-label="Switch rear camera lens"
+                  onClick={handleCycleRearLens}
+                >
+                  Lens {Math.max(1, rearDevices.findIndex((d) => d.deviceId === activeDeviceId) + 1)}/
+                  {rearDevices.length}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="nl-pill hud-pill touch-target"
+                onClick={() => setManualOpen((v) => !v)}
+              >
+                {manualOpen ? 'Hide Barcode' : 'Type Barcode'}
+              </button>
+            </div>
           </div>
 
           {manualOpen && cameraStatus === 'live' ? (

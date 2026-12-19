@@ -176,8 +176,17 @@ function inferConfidenceAndSource(draftItems: readonly ConfirmDraftItem[]): {
           ? 'Package Label'
           : 'INDB 2024';
 
-  const maxVar = Math.max(...draftItems.map((d) => d.food.variance_pct));
-  const confidence: Confidence = maxVar <= 0.12 ? 'high' : maxVar <= 0.25 ? 'medium' : 'low';
+  const maxVar = Math.max(
+    ...draftItems.map((d) => (d.is_restaurant_guess ? Math.max(d.food.variance_pct, 0.35) : d.food.variance_pct)),
+  );
+  const hasLowCloud = draftItems.some((d) => d.cloud_confidence === 'low' || d.is_restaurant_guess);
+  const confidence: Confidence = hasLowCloud
+    ? 'low'
+    : maxVar <= 0.12
+      ? 'high'
+      : maxVar <= 0.25
+        ? 'medium'
+        : 'low';
   return { confidence, sourceLabel, hasPackagedItem };
 }
 
@@ -197,6 +206,8 @@ export function buildPreMealVerdict(params: {
       oil_level: item.oil_level,
       oil_tsp_override: item.oil_tsp_override,
       custom_grams_per_unit: item.custom_grams_per_unit,
+      is_restaurant_guess: item.is_restaurant_guess,
+      confidence_override: item.is_restaurant_guess ? 'low' : item.cloud_confidence,
     })),
     profile.vessel_calibration,
   );
