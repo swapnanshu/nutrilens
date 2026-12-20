@@ -62,6 +62,7 @@ describe('M1A CSP, Zero-CDN, and Safety Copy Guardrails', () => {
     expect(headers).toContain("default-src 'self'");
     expect(headers).toContain("script-src 'self' 'wasm-unsafe-eval'");
     expect(headers).toContain("style-src 'self'");
+    expect(headers).toContain('https://huggingface.co https://*.hf.co');
     expect(headers).not.toContain("'unsafe-inline'");
     expect(headers).toContain("object-src 'none'");
     expect(headers).toContain("frame-ancestors 'none'");

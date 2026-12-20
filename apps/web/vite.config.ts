@@ -73,7 +73,7 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /^https:\/\/(huggingface\.co|cdn-lfs-us-1\.hf\.co)\//,
+            urlPattern: /^https:\/\/(huggingface\.co|[^/]+\.hf\.co)\//,
             handler: 'CacheFirst',
             options: {
               cacheName: 'nutrilens-siglip-weights-v1',
