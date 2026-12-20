@@ -12,6 +12,7 @@ import {
 } from '@nutrilens/shared';
 import { ArrowLeftIcon, ShieldIcon } from '../../components/Icons.js';
 import { SlidingGlassTrack } from '../../components/SlidingGlassTrack.js';
+import { useModalBackHandler } from '../../lib/useHistoryNavigation.js';
 
 export interface OnboardingFlowProps {
   initialProfile?: ProfileRecord | null;
@@ -88,6 +89,17 @@ export function OnboardingFlow({
 }: OnboardingFlowProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [dir, setDir] = useState<'forward' | 'back'>('forward');
+
+  useModalBackHandler(step >= 2, () => {
+    setError(null);
+    setDir('back');
+    setStep(1);
+  });
+  useModalBackHandler(step === 3, () => {
+    setError(null);
+    setDir('back');
+    setStep(2);
+  });
 
   const [name, setName] = useState(initialProfile?.name ?? '');
   const [ageGroup, setAgeGroup] = useState<AgeGroup>(initialProfile?.age_group ?? 'adult_18_59');

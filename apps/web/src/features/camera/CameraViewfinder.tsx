@@ -14,6 +14,7 @@ import {
   preparePlateImageFromVideo,
   type PreparedPlateImage,
 } from '../../lib/imagePrep.js';
+import { useModalBackHandler } from '../../lib/useHistoryNavigation.js';
 import { lookupBarcode } from '../barcode/barcodeLookup.js';
 import { getBarcodeDetector, hasNativeBarcodeDetector } from '../barcode/barcodeScanner.js';
 import { QuickLabelModal } from '../barcode/QuickLabelModal.js';
@@ -82,6 +83,11 @@ export function CameraViewfinder({
 
   const speech = useSpeechSearch((transcript) => {
     onOpenSearch(transcript);
+  });
+
+  useModalBackHandler(quickLabelBarcode !== null, () => {
+    setQuickLabelBarcode(null);
+    lastCodeRef.current = null;
   });
 
   const handleResolvedBarcode = useCallback(

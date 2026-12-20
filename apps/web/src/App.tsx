@@ -15,7 +15,6 @@ import type { DockTab } from './components/BottomDock.js';
 import { db } from './db/schema.js';
 import { useCatalogSeeder } from './db/useCatalogSeeder.js';
 import { CameraViewfinder } from './features/camera/CameraViewfinder.js';
-import type { FreshnessTab } from './features/freshness/FreshnessScreen.js';
 import { TodayHome } from './features/home/TodayHome.js';
 import { OnboardingFlow } from './features/onboarding/OnboardingFlow.js';
 import { ProfileSwitcherSheet } from './features/profiles/ProfileSwitcherSheet.js';
@@ -47,6 +46,7 @@ import {
   loadCloudAuthConfig,
   type CloudAuthConfig,
 } from './lib/tier3Vision.js';
+import { useHistoryNavigation } from './lib/useHistoryNavigation.js';
 import { recognizePlateOnlineFirst } from './lib/visionRouting.js';
 
 const LazyFreshnessScreen = lazy(() => import('./features/freshness/FreshnessScreen.js'));
@@ -56,32 +56,20 @@ const LazyLeftoverQuickModal = lazy(() =>
   })),
 );
 
-type RouteView =
-  | { name: 'home' }
-  | { name: 'camera' }
-  | { name: 'settings' }
-  | { name: 'onboarding'; editingProfile: ProfileRecord | null }
-  | { name: 'search'; initialQuery?: string }
-  | { name: 'confirm' }
-  | { name: 'verdict' }
-  | { name: 'freshness'; tab: FreshnessTab; returnTo: 'camera' | 'verdict' | 'home' };
-
 export function App() {
   const seeder = useCatalogSeeder();
   const profilesState = useProfiles();
   const vision = useVisionModel();
 
-  const [route, setRoute] = useState<RouteView>({ name: 'home' });
-  const [activeTab, setActiveTab] = useState<DockTab>('today');
   const [activeSlot, setActiveSlot] = useState<MealSlot>(() => guessCurrentMealSlot());
   const [draftItems, setDraftItems] = useState<ConfirmDraftItem[]>([]);
+  const draftItemsRef = useRef<ConfirmDraftItem[]>([]);
+  draftItemsRef.current = draftItems;
+
   const [todayLogs, setTodayLogs] = useState<MealLogRecord[]>([]);
   const [houseRecipes, setHouseRecipes] = useState<HouseRecipeRecord[]>([]);
   const [activeTimers, setActiveTimers] = useState<FreshnessTimerRecord[]>([]);
-  const [leftoverModalLabel, setLeftoverModalLabel] = useState<string | null>(null);
   const [launchToCamera, setLaunchToCamera] = useState(false);
-  const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [manageRecipesOpen, setManageRecipesOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [visionBannerDismissed, setVisionBannerDismissed] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -103,14 +91,33 @@ export function App() {
   const activeCaptureSeqRef = useRef(0);
   const plateUserEditedRef = useRef(false);
 
-  const todayIso = getTodayIso();
-  const activeProfile = profilesState.activeProfile;
-
-  // Load launch_to_camera + cloud auth config on boot and track online/offline status
+  // Load cloud auth config on demand (also refreshed when leaving Settings via Back gesture)
   const refreshCloudAuth = useCallback(async () => {
     const cfg = await loadCloudAuthConfig(db);
     setCloudAuth(cfg);
   }, []);
+
+  const nav = useHistoryNavigation({
+    canRestoreRoute: (candidate) => {
+      if (candidate.name === 'verdict') return draftItemsRef.current.length > 0;
+      return true;
+    },
+    onPopStateApplied: (prev, next) => {
+      if (prev.route.name === 'settings' && next.route.name !== 'settings') {
+        void refreshCloudAuth();
+      }
+    },
+  });
+
+  const route = nav.snapshot.route;
+  const activeTab = nav.snapshot.activeTab;
+  const switcherOpen = nav.snapshot.overlay === 'switcher';
+  const manageRecipesOpen = nav.snapshot.overlay === 'recipes';
+  const leftoverModalLabel =
+    nav.snapshot.overlay === 'leftover' ? nav.snapshot.leftoverLabel : null;
+
+  const todayIso = getTodayIso();
+  const activeProfile = profilesState.activeProfile;
 
   useEffect(() => {
     let cancelled = false;
@@ -120,7 +127,7 @@ export function App() {
       setLaunchToCamera(enabled);
       if (enabled && !bootLaunchAppliedRef.current) {
         bootLaunchAppliedRef.current = true;
-        setRoute({ name: 'camera' });
+        nav.navigatePush({ route: { name: 'camera' }, overlay: 'none' });
       }
     });
     void loadCloudAuthConfig(db).then((cfg) => {
@@ -136,7 +143,7 @@ export function App() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [nav.navigatePush]);
 
   const refreshHomeData = useCallback(async () => {
     const [recipes, timers] = await Promise.all([
@@ -191,19 +198,32 @@ export function App() {
 
   // First-run onboarding or explicit edit/add family member flow
   if (!activeProfile || route.name === 'onboarding') {
-    const editingProfile = route.name === 'onboarding' ? route.editingProfile : null;
+    const editingProfile =
+      route.name === 'onboarding' && route.editingProfileId
+        ? (profilesState.profiles.find((p) => p.id === route.editingProfileId) ?? activeProfile)
+        : null;
     return (
       <OnboardingFlow
         initialProfile={editingProfile}
         canCancel={Boolean(activeProfile)}
-        onCancel={() => setRoute({ name: 'home' })}
+        onCancel={() => nav.navigateBack({ route: { name: 'home' }, overlay: 'none' })}
         onComplete={async (savedProfile) => {
           await profilesState.saveProfile(savedProfile);
-          setRoute({ name: 'home' });
+          nav.navigateResetHome();
           setStatusNotice(null);
         }}
       />
     );
+  }
+
+  function handleSelectDockTab(tab: DockTab) {
+    setStatusNotice(null);
+    if (tab === activeTab && route.name === 'home') return;
+    if (tab === 'today' && route.name === 'home' && activeTab === 'freshness') {
+      nav.navigateBack({ route: { name: 'home' }, activeTab: 'today', overlay: 'none' });
+      return;
+    }
+    nav.navigatePush({ route: { name: 'home' }, activeTab: tab, overlay: 'none' });
   }
 
   async function handleSelectHouseRecipe(recipe: HouseRecipeRecord) {
@@ -217,7 +237,11 @@ export function App() {
       updated_at: Date.now(),
     });
     setDraftItems((prev) => [...prev, ...expanded]);
-    setRoute({ name: 'confirm' });
+    if (route.name === 'search') {
+      nav.navigateReplace({ route: { name: 'confirm' }, overlay: 'none' });
+    } else {
+      nav.navigatePush({ route: { name: 'confirm' }, overlay: 'none' });
+    }
     void refreshHomeData();
   }
 
@@ -226,13 +250,17 @@ export function App() {
       ...prev,
       createDraftItemFromFood(food, activeProfile?.vessel_calibration),
     ]);
-    setRoute({ name: 'confirm' });
+    if (route.name === 'search') {
+      nav.navigateReplace({ route: { name: 'confirm' }, overlay: 'none' });
+    } else {
+      nav.navigatePush({ route: { name: 'confirm' }, overlay: 'none' });
+    }
   }
 
   function handleBarcodeFoodFound(food: FoodRecord) {
     setActiveSlot(guessCurrentMealSlot());
     setDraftItems([createDraftItemFromFood(food, activeProfile?.vessel_calibration)]);
-    setRoute({ name: 'verdict' });
+    nav.navigatePush({ route: { name: 'verdict' }, overlay: 'none' });
   }
 
   async function applyVisionChipToDraft(chip: VisionCandidateChip) {
@@ -291,7 +319,7 @@ export function App() {
     });
     setActiveSlot(captureSlot);
     setDraftItems([]);
-    setRoute({ name: 'confirm' });
+    nav.navigatePush({ route: { name: 'confirm' }, overlay: 'none' });
 
     // Online-first: check connectivity & trust frontier Cloud AI first; fall back to SigLIP only when offline/unavailable.
     const outcome = await recognizePlateOnlineFirst({
@@ -434,7 +462,7 @@ export function App() {
     await db.meal_logs.put(record);
     setDraftItems([]);
     clearPlateSession();
-    setRoute({ name: 'home' });
+    nav.navigateResetHome();
     setStatusNotice(`Logged to ${activeProfile.name}'s ${activeSlot}.`);
     await refreshHomeData();
   }
@@ -465,17 +493,20 @@ export function App() {
           hasByokCloud={hasActiveByokConfig(cloudAuth)}
           hasRelayCloud={Boolean(cloudAuth.familyToken)}
           activeLeftoverCount={activeTimers.length}
-          onBackHome={() => setRoute({ name: 'home' })}
-          onOpenProfileSwitcher={() => setSwitcherOpen(true)}
+          onBackHome={() => nav.navigateBack({ route: { name: 'home' }, overlay: 'none' })}
+          onOpenProfileSwitcher={() => nav.navigatePush({ overlay: 'switcher' })}
           onOpenFreshness={() => {
             setStatusNotice(null);
-            setRoute({ name: 'freshness', tab: 'timers', returnTo: 'camera' });
+            nav.navigatePush({
+              route: { name: 'freshness', tab: 'timers', returnTo: 'camera' },
+              overlay: 'none',
+            });
           }}
           onOpenSearch={(initialQuery) => {
             setActiveSlot(guessCurrentMealSlot());
             setDraftItems([]);
             clearPlateSession();
-            setRoute({ name: 'search', initialQuery });
+            nav.navigatePush({ route: { name: 'search', initialQuery }, overlay: 'none' });
           }}
           onQuickUseRecipe={(recipe) => {
             setActiveSlot(guessCurrentMealSlot());
@@ -495,9 +526,12 @@ export function App() {
           onToggleLaunchToCamera={handleToggleLaunchToCamera}
           onUpdateProfile={profilesState.saveProfile}
           onEditProfileFull={() =>
-            setRoute({ name: 'onboarding', editingProfile: activeProfile })
+            nav.navigatePush({
+              route: { name: 'onboarding', editingProfileId: activeProfile.id },
+              overlay: 'none',
+            })
           }
-          onOpenManageRecipes={() => setManageRecipesOpen(true)}
+          onOpenManageRecipes={() => nav.navigatePush({ overlay: 'recipes' })}
           onBackupRestored={async () => {
             await profilesState.refresh();
             await refreshHomeData();
@@ -507,7 +541,7 @@ export function App() {
           }}
           onBack={() => {
             void refreshCloudAuth();
-            setRoute({ name: 'home' });
+            nav.navigateBack({ route: { name: 'home' }, overlay: 'none' });
           }}
         />
       ) : route.name === 'search' ? (
@@ -519,7 +553,12 @@ export function App() {
           initialQuery={route.initialQuery}
           onSelectFood={handleSelectFood}
           onSelectHouseRecipe={(recipe) => void handleSelectHouseRecipe(recipe)}
-          onBack={() => setRoute(draftItems.length > 0 ? { name: 'confirm' } : { name: 'home' })}
+          onBack={() =>
+            nav.navigateBack({
+              route: draftItems.length > 0 ? { name: 'confirm' } : { name: 'home' },
+              overlay: 'none',
+            })
+          }
         />
       ) : route.name === 'confirm' ? (
         <ConfirmSheet
@@ -592,20 +631,20 @@ export function App() {
             setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) => {
               const next = prev.filter((item) => item.draft_id !== draftId);
-              if (next.length === 0 && !plateSession) setRoute({ name: 'home' });
+              if (next.length === 0 && !plateSession) nav.navigateBack({ route: { name: 'home' } });
               return next;
             });
           }}
-          onAddMore={() => setRoute({ name: 'search' })}
+          onAddMore={() => nav.navigatePush({ route: { name: 'search' }, overlay: 'none' })}
           onSaveCombo={async (name) => {
             await saveDraftAsHouseRecipe(db, name, draftItems, plateSession?.embedding ?? null);
             await refreshHomeData();
           }}
-          onSeeVerdict={() => setRoute({ name: 'verdict' })}
+          onSeeVerdict={() => nav.navigatePush({ route: { name: 'verdict' }, overlay: 'none' })}
           onCancel={() => {
             setDraftItems([]);
             clearPlateSession();
-            setRoute({ name: 'home' });
+            nav.navigateResetHome();
           }}
         />
       ) : route.name === 'verdict' && verdict ? (
@@ -613,14 +652,20 @@ export function App() {
           profile={activeProfile}
           mealSlot={activeSlot}
           verdict={verdict}
-          onBack={() => setRoute({ name: 'confirm' })}
-          onOpenProfileSwitcher={() => setSwitcherOpen(true)}
+          onBack={() => nav.navigateBack({ route: { name: 'confirm' }, overlay: 'none' })}
+          onOpenProfileSwitcher={() => nav.navigatePush({ overlay: 'switcher' })}
           onOpenLeftoverTimer={() => {
             const defaultLabel = draftItems.map((d) => d.food.name_en).slice(0, 2).join(' + ');
-            setLeftoverModalLabel(defaultLabel || 'Cooked Leftover');
+            nav.navigatePush({
+              overlay: 'leftover',
+              leftoverLabel: defaultLabel || 'Cooked Leftover',
+            });
           }}
           onOpenPackageDateCheck={() => {
-            setRoute({ name: 'freshness', tab: 'dates', returnTo: 'verdict' });
+            nav.navigatePush({
+              route: { name: 'freshness', tab: 'dates', returnTo: 'verdict' },
+              overlay: 'none',
+            });
           }}
           onLogMeal={handleLogMeal}
         />
@@ -640,9 +685,13 @@ export function App() {
             initialTab={route.tab}
             showBottomDock={false}
             onCloseDrawer={() => {
-              if (route.returnTo === 'camera') setRoute({ name: 'camera' });
-              else if (route.returnTo === 'verdict' && verdict) setRoute({ name: 'verdict' });
-              else setRoute({ name: 'home' });
+              const fallbackRoute =
+                route.returnTo === 'camera'
+                  ? ({ name: 'camera' } as const)
+                  : route.returnTo === 'verdict' && verdict
+                    ? ({ name: 'verdict' } as const)
+                    : ({ name: 'home' } as const);
+              nav.navigateBack({ route: fallbackRoute, overlay: 'none' });
             }}
             onTimersChanged={refreshHomeData}
           />
@@ -662,15 +711,12 @@ export function App() {
             timers={activeTimers}
             initialTab="timers"
             showBottomDock={true}
-            onSelectDockTab={(tab) => {
-              setActiveTab(tab);
-              setStatusNotice(null);
-            }}
+            onSelectDockTab={handleSelectDockTab}
             onOpenScan={() => {
               setActiveSlot(guessCurrentMealSlot());
               setDraftItems([]);
               setStatusNotice(null);
-              setRoute({ name: 'camera' });
+              nav.navigatePush({ route: { name: 'camera' }, overlay: 'none' });
             }}
             onTimersChanged={refreshHomeData}
           />
@@ -687,37 +733,37 @@ export function App() {
           onDismissVisionBanner={() => setVisionBannerDismissed(true)}
           activeTab={activeTab}
           statusNotice={statusNotice}
-          onSelectTab={(tab) => {
-            setActiveTab(tab);
-            setStatusNotice(null);
-          }}
-          onOpenProfileSwitcher={() => setSwitcherOpen(true)}
+          onSelectTab={handleSelectDockTab}
+          onOpenProfileSwitcher={() => nav.navigatePush({ overlay: 'switcher' })}
           onOpenSettings={() => {
             setStatusNotice(null);
-            setRoute({ name: 'settings' });
+            nav.navigatePush({ route: { name: 'settings' }, overlay: 'none' });
           }}
           onOpenSearchForSlot={(slot) => {
             setActiveSlot(slot);
             setDraftItems([]);
             setStatusNotice(null);
-            setRoute({ name: 'search' });
+            nav.navigatePush({ route: { name: 'search' }, overlay: 'none' });
           }}
           onOpenScan={() => {
             setActiveSlot(guessCurrentMealSlot());
             setDraftItems([]);
             setStatusNotice(null);
-            setRoute({ name: 'camera' });
+            nav.navigatePush({ route: { name: 'camera' }, overlay: 'none' });
           }}
           onQuickUseRecipe={(recipe) => {
             setActiveSlot(guessCurrentMealSlot());
             setDraftItems([]);
             void handleSelectHouseRecipe(recipe);
           }}
-          onOpenManageRecipes={() => setManageRecipesOpen(true)}
+          onOpenManageRecipes={() => nav.navigatePush({ overlay: 'recipes' })}
           onQuickExportIcs={(timer) => void handleQuickExportIcs(timer)}
           onSaveLeftoverFromLog={(log) => {
             const label = log.items.map((it) => it.display_name).slice(0, 2).join(' + ');
-            setLeftoverModalLabel(label || 'Cooked Leftover');
+            nav.navigatePush({
+              overlay: 'leftover',
+              leftoverLabel: label || 'Cooked Leftover',
+            });
           }}
           onDeleteLog={async (logId) => {
             await db.meal_logs.delete(logId);
@@ -731,9 +777,19 @@ export function App() {
           profiles={profilesState.profiles}
           activeProfileId={activeProfile.id}
           onSelect={(profileId) => profilesState.selectProfile(profileId)}
-          onEditActive={() => setRoute({ name: 'onboarding', editingProfile: activeProfile })}
-          onAddMember={() => setRoute({ name: 'onboarding', editingProfile: null })}
-          onClose={() => setSwitcherOpen(false)}
+          onEditActive={() =>
+            nav.navigateReplace({
+              route: { name: 'onboarding', editingProfileId: activeProfile.id },
+              overlay: 'none',
+            })
+          }
+          onAddMember={() =>
+            nav.navigateReplace({
+              route: { name: 'onboarding', editingProfileId: null },
+              overlay: 'none',
+            })
+          }
+          onClose={() => nav.navigateBack({ overlay: 'none' })}
         />
       ) : null}
 
@@ -749,7 +805,7 @@ export function App() {
             await db.house_recipes.delete(recipeId);
             await refreshHomeData();
           }}
-          onClose={() => setManageRecipesOpen(false)}
+          onClose={() => nav.navigateBack({ overlay: 'none' })}
         />
       ) : null}
       {leftoverModalLabel !== null ? (
@@ -760,7 +816,7 @@ export function App() {
               await db.freshness_timers.put(timer);
               await refreshHomeData();
             }}
-            onClose={() => setLeftoverModalLabel(null)}
+            onClose={() => nav.navigateBack({ overlay: 'none', leftoverLabel: null })}
           />
         </Suspense>
       ) : null}

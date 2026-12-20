@@ -12,6 +12,7 @@ import {
   type DiagnosticEntry,
 } from '../../lib/diagnostics.js';
 import { hasActiveByokConfig, loadCloudAuthConfig } from '../../lib/tier3Vision.js';
+import { useModalBackHandler } from '../../lib/useHistoryNavigation.js';
 import type { VisionModelState } from '../vision-t2/useVisionModel.js';
 
 export interface SettingsScreenProps {
@@ -90,6 +91,8 @@ export function SettingsScreen({
   const [byokInput, setByokInput] = useState('');
   const [byokConsentModalOpen, setByokConsentModalOpen] = useState(false);
   const [byokError, setByokError] = useState<string | null>(null);
+
+  useModalBackHandler(byokConsentModalOpen, () => setByokConsentModalOpen(false));
 
   useEffect(() => {
     let cancelled = false;

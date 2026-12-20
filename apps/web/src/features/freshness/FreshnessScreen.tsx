@@ -36,6 +36,7 @@ import {
 import { ocrLabelWithTier3 } from '../../lib/tier3Vision.js';
 import { downloadLeftoverIcs } from './icsDownload.js';
 import { FreshnessCameraModal } from './FreshnessCameraModal.js';
+import { useModalBackHandler } from '../../lib/useHistoryNavigation.js';
 import {
   inspectRawProduceBlob,
   type VisualDefectHintResult,
@@ -101,6 +102,8 @@ export function FreshnessScreen({
   const [cameraModalMode, setCameraModalMode] = useState<
     'package_date_ocr' | 'raw_produce_hint' | null
   >(null);
+
+  useModalBackHandler(cameraModalMode !== null, () => setCameraModalMode(null));
   const hintFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
