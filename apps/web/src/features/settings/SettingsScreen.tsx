@@ -5,6 +5,12 @@ import { ProgressMeter } from '../../components/ProgressMeter.js';
 import { SlidingGlassTrack } from '../../components/SlidingGlassTrack.js';
 import { db } from '../../db/schema.js';
 import type { CatalogSeederState } from '../../db/useCatalogSeeder.js';
+import {
+  clearDiagnosticLogs,
+  formatDiagnosticReport,
+  getDiagnosticLogs,
+  type DiagnosticEntry,
+} from '../../lib/diagnostics.js';
 import { hasActiveByokConfig, loadCloudAuthConfig } from '../../lib/tier3Vision.js';
 import type { VisionModelState } from '../vision-t2/useVisionModel.js';
 
@@ -67,6 +73,9 @@ export function SettingsScreen({
   const [passphrase, setPassphrase] = useState('');
   const [pendingImportText, setPendingImportText] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [diagLogs, setDiagLogs] = useState<DiagnosticEntry[]>(() => getDiagnosticLogs());
+  const [diagCopied, setDiagCopied] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
 
@@ -663,6 +672,64 @@ export function SettingsScreen({
             {seeder.storage?.persisted ? 'Protected' : 'Best-effort'}
           </span>
         </div>
+
+        <div className="settings-row">
+          <div className="stack-xs">
+            <span className="hit-title">Local Diagnostic Logs</span>
+            <span className="field-note tnum">
+              {diagLogs.length} on-device {diagLogs.length === 1 ? 'entry' : 'entries'} (zero
+              telemetry)
+            </span>
+          </div>
+          <button
+            type="button"
+            className="text-link-btn"
+            onClick={() => {
+              setDiagLogs(getDiagnosticLogs());
+              setDiagOpen((prev) => !prev);
+              setDiagCopied(false);
+            }}
+          >
+            {diagOpen ? 'Hide' : 'View'}
+          </button>
+        </div>
+
+        {diagOpen ? (
+          <div className="stack-sm">
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="nl-btn-glass"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(formatDiagnosticReport());
+                    setDiagCopied(true);
+                  } catch {
+                    setDiagCopied(false);
+                  }
+                }}
+              >
+                {diagCopied ? 'Copied Trace' : 'Copy Trace'}
+              </button>
+              <button
+                type="button"
+                className="nl-btn-glass"
+                onClick={() => {
+                  clearDiagnosticLogs();
+                  setDiagLogs([]);
+                  setDiagCopied(false);
+                }}
+              >
+                Clear Logs
+              </button>
+            </div>
+            <pre className="diag-log-box tnum">
+              {diagLogs.length === 0
+                ? 'No errors or events recorded yet.'
+                : formatDiagnosticReport()}
+            </pre>
+          </div>
+        ) : null}
       </section>
 
       {/* Card 5: About & Attributions */}

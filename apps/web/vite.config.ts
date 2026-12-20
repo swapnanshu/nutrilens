@@ -48,7 +48,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
         globIgnores: ['wasm/ort/**', 'assets/ort-wasm-*'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/wasm\//, /^\/data\//],
         runtimeCaching: [
           {
             urlPattern: /\/data\/.*\.(json\.gz|f16\.bin|json)$/i,
@@ -68,17 +68,6 @@ export default defineConfig({
               cacheName: 'nutrilens-ort-wasm-v1',
               expiration: {
                 maxEntries: 8,
-                maxAgeSeconds: 60 * 60 * 24 * 365,
-              },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/(huggingface\.co|[^/]+\.hf\.co)\//,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'nutrilens-siglip-weights-v1',
-              expiration: {
-                maxEntries: 32,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
               },
             },

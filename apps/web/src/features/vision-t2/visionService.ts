@@ -1,5 +1,6 @@
 import type { FoodRecord, ProfileRecord } from '@nutrilens/shared';
 import type { NutriLensDB } from '../../db/schema.js';
+import { logDiagnostic } from '../../lib/diagnostics.js';
 import type { PreparedPlateImage } from '../../lib/imagePrep.js';
 import {
   detectVisionCapabilities,
@@ -50,13 +51,21 @@ export async function loadSiglipTextIndex(): Promise<CachedTextIndex | null> {
         fetch('/data/siglip-text.meta.json'),
         fetch('/data/siglip-text.f16.bin'),
       ]);
-      if (!metaRes.ok || !binRes.ok) return null;
+      if (!metaRes.ok || !binRes.ok) {
+        logDiagnostic(
+          'warn',
+          'siglip.textIndex',
+          `Text index fetch non-OK: meta=${metaRes.status}, bin=${binRes.status}`,
+        );
+        return null;
+      }
       const meta = (await metaRes.json()) as SiglipTextMeta;
       const buf = await binRes.arrayBuffer();
       const matrix = decodeFloat16Matrix(buf, meta.count, meta.dim);
       cachedTextIndex = { meta, matrix };
       return cachedTextIndex;
-    } catch {
+    } catch (err) {
+      logDiagnostic('error', 'siglip.textIndex', 'Failed loading /data/siglip-text index', err);
       return null;
     } finally {
       textIndexPromise = null;

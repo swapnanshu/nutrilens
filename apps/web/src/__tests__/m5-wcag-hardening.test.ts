@@ -4,6 +4,12 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../db/schema.js';
 import { analyzeMealWithTier3 } from '../lib/tier3Vision.js';
+import {
+  clearDiagnosticLogs,
+  formatDiagnosticReport,
+  getDiagnosticLogs,
+  logDiagnostic,
+} from '../lib/diagnostics.js';
 import { searchLocalCatalog } from '../features/search/localSearch.js';
 import { buildPreMealVerdict } from '../features/verdict/verdictEngine.js';
 import { createDraftItemFromFood } from '../features/recipes/recipeHelpers.js';
@@ -167,6 +173,27 @@ describe('M5 WCAG 2.2 AA, Dark-Mode, Budget Integrity & Quota-Exhaustion Hardeni
       const text = readFileSync(file, 'utf-8');
       expect(text, `Forbidden dependency found in ${file}`).not.toMatch(forbiddenDeps);
     }
+  });
+
+  it('records local diagnostic tracebacks while redacting secrets and base64 image payloads', () => {
+    clearDiagnosticLogs();
+    logDiagnostic(
+      'error',
+      'siglip',
+      'Download failed with Bearer secret-token-123 and AIzaSyFakeKey999',
+      new Error('Failed to fetch data:image/jpeg;base64,/9j/4AAQSkZJRg=='),
+    );
+
+    const logs = getDiagnosticLogs();
+    expect(logs.length).toBe(1);
+    const report = formatDiagnosticReport();
+    expect(report).toContain('[ERROR] [siglip]');
+    expect(report).toContain('[REDACTED]');
+    expect(report).toContain('[IMAGE_BASE64_REDACTED]');
+    expect(report).not.toContain('secret-token-123');
+    expect(report).not.toContain('AIzaSyFakeKey999');
+    expect(report).not.toContain('/9j/4AAQSkZJRg==');
+    clearDiagnosticLogs();
   });
 
   describe('100% Cloud Quota Exhaustion & Offline Survivability', () => {

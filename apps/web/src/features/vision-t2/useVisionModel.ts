@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { db } from '../../db/schema.js';
+import { logDiagnostic } from '../../lib/diagnostics.js';
 import {
   detectVisionCapabilities,
   type VisionBackend,
@@ -66,7 +67,9 @@ export function useVisionModel(): VisionModelState {
       setProgressPct(100);
       setProgressLabel(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Download failed.');
+      const msg = err instanceof Error ? err.message : 'Download failed.';
+      logDiagnostic('error', 'vision.download', msg, err);
+      setError(`${msg} (See Settings → Diagnostics for full trace)`);
       setProgressLabel(null);
     } finally {
       setDownloading(false);

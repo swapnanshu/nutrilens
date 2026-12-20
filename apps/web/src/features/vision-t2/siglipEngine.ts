@@ -14,6 +14,7 @@ import {
 } from '@huggingface/transformers';
 import type { VisionBackend } from './deviceCapabilities.js';
 import { l2Normalize } from './siglipRanking.js';
+import { logDiagnostic } from '../../lib/diagnostics.js';
 
 export const SIGLIP_MODEL_ID = 'Xenova/siglip-base-patch16-224';
 
@@ -43,11 +44,20 @@ let loadingPromise: Promise<LoadedEngine> | null = null;
 function configureTransformersEnv(): void {
   env.allowLocalModels = false;
   env.useBrowserCache = true;
+  // Disable Transformers.js blob: URL wrapping for WASM factory so strict CSP
+  // (`script-src 'self' 'wasm-unsafe-eval'`) never blocks self-hosted /wasm/ort/*.mjs.
+  // Workbox already caches /wasm/ort/*.{wasm,mjs} with CacheFirst.
+  if ('useWasmCache' in env) {
+    (env as { useWasmCache: boolean }).useWasmCache = false;
+  }
 
-  // Point ONNX Runtime Web strictly to self-hosted /wasm/ort/ (zero third-party CDN, strict CSP).
+  // Point ONNX Runtime Web strictly to exact self-hosted /wasm/ort/ files (zero CDN, zero 404).
   const onnxBackend = env.backends.onnx;
   if (onnxBackend?.wasm) {
-    onnxBackend.wasm.wasmPaths = '/wasm/ort/';
+    onnxBackend.wasm.wasmPaths = {
+      mjs: '/wasm/ort/ort-wasm-simd-threaded.mjs',
+      wasm: '/wasm/ort/ort-wasm-simd-threaded.wasm',
+    };
     // Single-threaded WASM avoids requiring Cross-Origin-Isolation (COOP/COEP) headers.
     onnxBackend.wasm.numThreads = 1;
   }
@@ -59,6 +69,7 @@ async function initModelWithBackend(
 ): Promise<LoadedEngine> {
   configureTransformersEnv();
 
+  let lastFile = '';
   const progressCallback = (info: {
     status?: string;
     file?: string;
@@ -66,6 +77,7 @@ async function initModelWithBackend(
     loaded?: number;
     total?: number;
   }) => {
+    if (info.file) lastFile = info.file;
     if (!onProgress) return;
     onProgress({
       status: info.status ?? 'downloading',
@@ -76,16 +88,33 @@ async function initModelWithBackend(
     });
   };
 
-  const processor = await AutoProcessor.from_pretrained(SIGLIP_MODEL_ID, {
-    progress_callback: progressCallback,
-  });
+  logDiagnostic('info', 'siglip', `Loading AutoProcessor (${SIGLIP_MODEL_ID}, backend=${backend})`);
+  let processor: Processor;
+  try {
+    processor = await AutoProcessor.from_pretrained(SIGLIP_MODEL_ID, {
+      progress_callback: progressCallback,
+    });
+  } catch (err) {
+    const msg = `AutoProcessor fetch failed${lastFile ? ` (${lastFile})` : ''}: ${err instanceof Error ? err.message : String(err)}`;
+    logDiagnostic('error', 'siglip', msg, err);
+    throw new Error(msg, { cause: err });
+  }
 
-  const model = await SiglipVisionModel.from_pretrained(SIGLIP_MODEL_ID, {
-    dtype: 'q8',
-    device: backend,
-    progress_callback: progressCallback,
-  });
+  logDiagnostic('info', 'siglip', `Loading SiglipVisionModel q8 (${backend})`);
+  let model: PreTrainedModel;
+  try {
+    model = await SiglipVisionModel.from_pretrained(SIGLIP_MODEL_ID, {
+      dtype: 'q8',
+      device: backend,
+      progress_callback: progressCallback,
+    });
+  } catch (err) {
+    const msg = `SiglipVisionModel (${backend}) failed${lastFile ? ` on ${lastFile}` : ''}: ${err instanceof Error ? err.message : String(err)}`;
+    logDiagnostic('error', 'siglip', msg, err);
+    throw new Error(msg, { cause: err });
+  }
 
+  logDiagnostic('info', 'siglip', `SigLIP vision model ready on ${backend}`);
   return { processor, model, backend };
 }
 
@@ -112,7 +141,8 @@ export async function loadSiglipVisionModel(
           const engine = await initModelWithBackend('webgpu', onProgress);
           loadedEngine = engine;
           return engine;
-        } catch {
+        } catch (webgpuErr) {
+          logDiagnostic('warn', 'siglip', 'WebGPU init failed; falling back to self-hosted WASM', webgpuErr);
           // Graceful fallback to self-hosted WASM if WebGPU adapter/shader/JSEP fails
         }
       }

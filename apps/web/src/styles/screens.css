@@ -1074,3 +1074,19 @@
   display: flex;
   justify-content: center;
 }
+
+.diag-log-box {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius-row);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-card);
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

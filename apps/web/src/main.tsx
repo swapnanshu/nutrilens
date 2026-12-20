@@ -5,6 +5,9 @@ import './styles/base.css';
 import './styles/components.css';
 import './styles/screens.css';
 import { App } from './App.js';
+import { installGlobalErrorDiagnostics } from './lib/diagnostics.js';
+
+installGlobalErrorDiagnostics();
 
 const rootEl = document.getElementById('root');
 if (!rootEl) {
