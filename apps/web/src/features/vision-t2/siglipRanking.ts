@@ -130,17 +130,17 @@ export interface RankSiglipOptions {
 function dietPriorDelta(food: FoodRecord, pref: ProfileRecord['diet_preference']): number {
   const tags = food.diet_tags;
   if (pref === 'veg') {
-    if (tags.includes('non_veg') || tags.includes('egg')) return -0.04;
-    if (tags.includes('veg')) return 0.015;
+    if (tags.includes('non_veg') || tags.includes('egg')) return -0.015;
+    if (tags.includes('veg')) return 0.005;
   } else if (pref === 'vegan') {
-    if (tags.includes('non_veg') || tags.includes('egg')) return -0.05;
-    if (tags.includes('vegan')) return 0.02;
+    if (tags.includes('non_veg') || tags.includes('egg')) return -0.02;
+    if (tags.includes('vegan')) return 0.006;
   } else if (pref === 'jain') {
-    if (tags.includes('non_veg') || tags.includes('egg')) return -0.05;
-    if (tags.includes('jain_ok')) return 0.025;
+    if (tags.includes('non_veg') || tags.includes('egg')) return -0.02;
+    if (tags.includes('jain_ok')) return 0.008;
   } else if (pref === 'egg') {
-    if (tags.includes('non_veg')) return -0.04;
-    if (tags.includes('egg') || tags.includes('veg')) return 0.01;
+    if (tags.includes('non_veg')) return -0.015;
+    if (tags.includes('egg') || tags.includes('veg')) return 0.004;
   }
   return 0;
 }
@@ -203,13 +203,13 @@ export function rankSiglipCandidates(options: RankSiglipOptions): VisionCandidat
 
       const rawSim = dotProductAtOffset(query, textMatrix, offset);
 
-      // Priors: cooked plate preference + household cuisine + diet + recency
-      const stateBoost = food.state === 'cooked' ? 0.03 : 0;
+      // Calibrated tie-breaker priors (kept small so SigLIP's narrow cosine similarity signal dominates)
+      const stateBoost = food.state === 'cooked' ? 0.008 : 0;
       const cuisineMatch = food.cuisine_tags.some((t) => preferredCuisines.has(t));
-      const cuisineBoost = cuisineMatch ? 0.035 : 0;
+      const cuisineBoost = cuisineMatch ? 0.008 : 0;
       const dietBoost = dietPriorDelta(food, profile.diet_preference);
       const recentCount = recentFoodCounts?.get(food.id) ?? 0;
-      const recencyBoost = Math.min(0.04, recentCount * 0.01);
+      const recencyBoost = Math.min(0.012, recentCount * 0.003);
 
       const score = rawSim + stateBoost + cuisineBoost + dietBoost + recencyBoost;
 
@@ -220,7 +220,7 @@ export function rankSiglipCandidates(options: RankSiglipOptions): VisionCandidat
         subtitle: food.state === 'cooked' ? 'Cooked · Catalog match' : 'Raw · Catalog match',
         score,
         rawSimilarity: rawSim,
-        confidence: rawSim >= 0.22 ? 'medium' : 'low',
+        confidence: rawSim >= 0.12 ? 'medium' : 'low',
         matchedVia: 'catalog_siglip',
         food,
       });

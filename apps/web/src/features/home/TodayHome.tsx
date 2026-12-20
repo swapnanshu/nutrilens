@@ -154,8 +154,8 @@ export function TodayHome({
             ) : null}
           </div>
           <p className="field-note">
-            Download the ~100 MB quantized SigLIP model on Wi-Fi for instant ≤1.5 s offline plate
-            chips and saved-combo recognition.
+            Optional offline fallback: download the ~100 MB quantized SigLIP model on Wi-Fi so photo
+            recognition keeps working when you have no network connection.
           </p>
           {vision.downloading ? (
             <div className="stack-xs" aria-live="polite">

@@ -18,21 +18,21 @@ export const VLM_CONFIG = {
     chat_template_kwargs: { enable_thinking: false },
   },
   MEAL_DECOMPOSITION_PROMPT: `You are a structured Indian food identification engine for a pre-meal food tracker.
-Analyze the meal photo and decompose every visible dish (especially multi-item Indian thalis).
+Analyze the meal photo and decompose every visible dish or beverage (single items, cups/glasses, snacks, or multi-item Indian thalis).
 
 STRICT RULES:
 1. Return ONLY a single compact valid JSON object (no markdown fences, no commentary, no extra keys).
 2. NEVER calculate or include calories, kcal, protein, carbs, fat, fibre, sodium, or any nutrition numbers.
 3. NEVER make medical, diagnostic, or food-safety claims.
-4. portion_unit MUST be strictly one of: "katori", "roti", "ladle", "tbsp", "piece" (use "g" or "ml" ONLY if an exact weight/volume <=20 is needed). NEVER output "plate", "bowl", "cup", or "serving" — map bowls/plates of sabzi, dal, rice, or salad to "katori" or "ladle".
+4. portion_unit MUST be strictly one of: "katori", "roti", "ladle", "tbsp", "tsp", "piece", "slice", "cup", "glass", "plate", "serving", "g", "ml" (use "cup" or "glass" for tea, coffee, milk, lassi, juice; "slice" for bread; "katori" or "ladle" for bowls of dal, sabzi, rice, curd; "roti" for chapati/poli/phulka; "piece" for idli, dosa, samosa, egg, fruit).
 5. portion_qty MUST be a positive number <= 20 (typically 0.5 to 6 in household units). NEVER output gram weights like 100 or 150.
-6. oil_level_guess MUST be strictly "light", "normal", or "rich". NEVER output "low", "medium", or "high".
+6. oil_level_guess MUST be strictly "none", "light", "normal", or "rich" (use "none" for beverages like tea/coffee/milk, raw fruits, plain curd, or dry items; NEVER output "low", "medium", or "high").
 7. confidence MUST be strictly "high", "medium", or "low". Set "low" for restaurant/street food or visually ambiguous gravies.
 8. components MUST contain 1 to 4 short ingredient names (NEVER more than 8).
-9. Map canonical_hint to a concise lowercase Indian dish name (e.g., "toor dal amti", "chapati", "steamed rice", "bhindi sabzi", "idli", "sambar").
+9. Map canonical_hint to a concise lowercase Indian dish or beverage name (e.g., "hot tea", "masala chai", "coffee", "toor dal amti", "chapati", "steamed rice", "bhindi sabzi", "idli", "sambar", "poha").
 
 REQUIRED JSON SCHEMA:
-{"dishes":[{"name":"string","canonical_hint":"string","components":["1-4 short strings"],"portion_unit":"katori|roti|ladle|tbsp|piece|g|ml","portion_qty":1,"oil_level_guess":"light|normal|rich","is_restaurant_guess":false,"confidence":"high|medium|low"}],"is_multi_item_thali":false}`,
+{"dishes":[{"name":"string","canonical_hint":"string","components":["1-4 short strings"],"portion_unit":"katori|roti|ladle|tbsp|tsp|piece|slice|cup|glass|plate|serving|g|ml","portion_qty":1,"oil_level_guess":"none|light|normal|rich","is_restaurant_guess":false,"confidence":"high|medium|low"}],"is_multi_item_thali":false}`,
   NUTRITION_LABEL_OCR_PROMPT: `You are a structured Nutrition Facts label OCR extractor for Indian packaged foods.
 Read the printed Nutrition Information table and FSSAI date stamp from the photo.
 
@@ -51,7 +51,13 @@ export const AiPortionUnitSchema = z.enum([
   'roti',
   'ladle',
   'tbsp',
+  'tsp',
   'piece',
+  'slice',
+  'cup',
+  'glass',
+  'plate',
+  'serving',
   'g',
   'ml',
 ]);
@@ -74,7 +80,7 @@ export const HouseholdUnitSchema = z.enum([
 ]);
 export type HouseholdUnit = z.infer<typeof HouseholdUnitSchema>;
 
-export const AiOilLevelSchema = z.enum(['light', 'normal', 'rich']);
+export const AiOilLevelSchema = z.enum(['none', 'light', 'normal', 'rich']);
 export type AiOilLevel = z.infer<typeof AiOilLevelSchema>;
 
 export const OilLevelSchema = z.enum(['none', 'light', 'normal', 'rich']);
@@ -209,6 +215,73 @@ export function extractJsonObject(
   }
 }
 
+const PORTION_UNIT_SYNONYMS: Readonly<Record<string, AiPortionUnit>> = {
+  bowl: 'katori',
+  bowls: 'katori',
+  katoris: 'katori',
+  mug: 'cup',
+  mugs: 'cup',
+  cups: 'cup',
+  tumbler: 'glass',
+  glasses: 'glass',
+  rotis: 'roti',
+  chapati: 'roti',
+  chapatis: 'roti',
+  ladles: 'ladle',
+  tablespoon: 'tbsp',
+  tablespoons: 'tbsp',
+  spoon: 'tbsp',
+  teaspoon: 'tsp',
+  teaspoons: 'tsp',
+  pieces: 'piece',
+  pcs: 'piece',
+  slices: 'slice',
+  plates: 'plate',
+  servings: 'serving',
+  gram: 'g',
+  grams: 'g',
+  milliliter: 'ml',
+  milliliters: 'ml',
+};
+
+const OIL_LEVEL_SYNONYMS: Readonly<Record<string, AiOilLevel>> = {
+  zero: 'none',
+  no_oil: 'none',
+  low: 'light',
+  medium: 'normal',
+  med: 'normal',
+  moderate: 'normal',
+  high: 'rich',
+  heavy: 'rich',
+};
+
+/**
+ * Normalizes harmless household unit / oil-level phrasing variants on known keys
+ * WITHOUT stripping unknown keys so `.strict()` still rejects any hallucinated nutrition fields.
+ */
+function normalizeMealPayloadEnums(raw: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(raw.dishes)) return raw;
+  return {
+    ...raw,
+    dishes: raw.dishes.map((entry) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return entry;
+      const dish = { ...(entry as Record<string, unknown>) };
+      if (typeof dish.portion_unit === 'string') {
+        const lower = dish.portion_unit.trim().toLowerCase();
+        dish.portion_unit = PORTION_UNIT_SYNONYMS[lower] ?? lower;
+      }
+      if (typeof dish.oil_level_guess === 'string') {
+        const lower = dish.oil_level_guess.trim().toLowerCase();
+        dish.oil_level_guess = OIL_LEVEL_SYNONYMS[lower] ?? lower;
+      }
+      if (typeof dish.confidence === 'string') {
+        dish.confidence = dish.confidence.trim().toLowerCase();
+      }
+      return dish;
+    }),
+  };
+}
+
 /**
  * Strictly validates raw VLM meal decomposition output against AnalyzeMealResponseSchema
  * (.strict()) + forbidden-copy guardrail. Rejects any hallucinated calories/macros.
@@ -238,8 +311,9 @@ export function parseStrictMealResponse(
     return { ok: false, reason: 'Parsed JSON is not an object' };
   }
 
+  const normalized = normalizeMealPayloadEnums(extracted.value as Record<string, unknown>);
   const parsed = AnalyzeMealResponseSchema.safeParse({
-    ...(extracted.value as Record<string, unknown>),
+    ...normalized,
     provider,
   });
 

@@ -31,15 +31,26 @@ export function float32ToFloat16(val: number): number {
   return sign | (exp << 10) | ((mantissa + 0x00001000) >>> 13);
 }
 
+const BEVERAGE_PROMPT_RE =
+  /\b(tea|chai|coffee|espresso|espreso|latte|cappuccino|milk|lassi|chaas|buttermilk|juice|milkshake|shake|smoothie|sharbat|lemonade|cooler|punch|cocoa|kahwa|kehwa|pani)\b/i;
+
 /**
- * Builds deterministic prompt text for a FoodRecord for SigLIP text encoding.
+ * Builds canonical SigLIP zero-shot prompt text ("This is a photo of ...") for a FoodRecord,
+ * avoiding misleading suffixes like "cooked Indian dish" on beverages, desserts, or raw ingredients.
  */
 export function buildSiglipTextPrompt(food: Pick<FoodRecord, 'name_en' | 'aliases' | 'state'>): string {
-  const aliasPart = food.aliases.slice(0, 4).join(', ');
-  const stateLabel = food.state === 'cooked' ? 'cooked Indian dish' : 'raw food ingredient';
-  return aliasPart
-    ? `a photo of ${food.name_en} (${aliasPart}), ${stateLabel}`
-    : `a photo of ${food.name_en}, ${stateLabel}`;
+  const aliasPart = food.aliases.slice(0, 3).join(', ');
+  const label = aliasPart ? `${food.name_en} (${aliasPart})` : food.name_en;
+  if (food.state === 'raw') {
+    const hasRawWord = /\braw\b/i.test(food.name_en);
+    return hasRawWord
+      ? `This is a photo of ${label}.`
+      : `This is a photo of raw ${label}.`;
+  }
+  if (BEVERAGE_PROMPT_RE.test(food.name_en)) {
+    return `This is a photo of a cup or glass of ${label}.`;
+  }
+  return `This is a photo of ${label}.`;
 }
 
 export interface SiglipIndexMetadata {

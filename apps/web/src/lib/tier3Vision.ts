@@ -13,6 +13,7 @@ import type { ConfirmDraftItem } from '../features/recipes/recipeHelpers.js';
 import { searchLocalCatalog } from '../features/search/localSearch.js';
 import { callByokGeminiAnalyzeMeal, callByokGeminiOcrLabel } from './byokGemini.js';
 import { callRelayAnalyzeMeal, callRelayOcrLabel } from './cloudRelay.js';
+import { logDiagnostic } from './diagnostics.js';
 
 export const CLOUD_HARD_TIMEOUT_MS = 15_000;
 export const CLOUD_SLOW_HINT_MS = 5_000;
@@ -79,6 +80,29 @@ export type Tier3OcrResult =
       message: string;
     };
 
+const GENERIC_COMPONENT_SKIP = new Set([
+  'water',
+  'salt',
+  'sugar',
+  'oil',
+  'ghee',
+  'spices',
+  'masala',
+  'spice',
+  'ginger',
+  'cardamom',
+  'cinnamon',
+  'clove',
+  'turmeric',
+  'cumin',
+  'coriander',
+  'onion',
+  'garlic',
+  'tomato',
+  'chili',
+  'chilli',
+]);
+
 /**
  * Resolves structured Tier 3 Cloud VLM dishes against the local INDB/IFCT catalog
  * (preferring cooked state) so all nutrition math stays 100% deterministic on-device.
@@ -92,9 +116,11 @@ export async function resolveDetectedDishesToDraftItems(
   const drafts: ConfirmDraftItem[] = [];
 
   for (const dish of dishes) {
-    const queries = [dish.canonical_hint, dish.name, ...(dish.components.slice(0, 2) ?? [])].filter(
-      (q) => q.trim().length > 0,
-    );
+    const primaryQueries = [dish.canonical_hint, dish.name].filter((q) => q.trim().length > 0);
+    const componentQueries = (dish.components ?? [])
+      .slice(0, 3)
+      .filter((c) => c.trim().length > 0 && !GENERIC_COMPONENT_SKIP.has(c.trim().toLowerCase()));
+    const queries = [...primaryQueries, ...componentQueries];
 
     let matchedFood = null;
     for (const q of queries) {
@@ -120,7 +146,14 @@ export async function resolveDetectedDishesToDraftItems(
       }
     }
 
-    if (!matchedFood) continue;
+    if (!matchedFood) {
+      logDiagnostic(
+        'warn',
+        'vision.tier3.resolve',
+        `Unmatched cloud dish: "${dish.name}" (hint="${dish.canonical_hint}")`,
+      );
+      continue;
+    }
 
     const portionProfile = resolveFoodPortionProfile(matchedFood, vessel);
     const matchingUnitOpt = portionProfile.unitOptions.find((o) => o.unit === dish.portion_unit);
@@ -227,8 +260,10 @@ export async function analyzeMealWithTier3(
       }
 
       if (byokRes.reason === 'timeout') {
+        logDiagnostic('warn', 'vision.byok', byokRes.message);
         return { status: 'timeout', message: byokRes.message };
       }
+      logDiagnostic('warn', 'vision.byok', `BYOK failed (${byokRes.reason}): ${byokRes.message}`);
       // On 429 or BYOK failure, fall through to Cloudflare Worker relay if token is configured
       if (!auth.familyToken) {
         return {
@@ -266,6 +301,7 @@ export async function analyzeMealWithTier3(
         };
       }
 
+      logDiagnostic('warn', 'vision.relay', `Relay failed (${relayRes.reason}): ${relayRes.message}`);
       if (relayRes.reason === 'timeout') {
         return { status: 'timeout', message: relayRes.message };
       }
@@ -361,6 +397,7 @@ export async function ocrLabelWithTier3(
           durationMs: Math.max(1, Date.now() - startedAt),
         };
       }
+      logDiagnostic('warn', 'vision.relay', `Relay failed (${relayRes.reason}): ${relayRes.message}`);
       if (relayRes.reason === 'timeout') {
         return { status: 'timeout', message: relayRes.message };
       }

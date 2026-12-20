@@ -12,6 +12,8 @@ import {
   createEmptyDailyQuota,
   evaluateQuotaPreflight,
   getDailyQuotaKvKey,
+  parseStrictMealResponse,
+  searchFoodsByAlias,
   type TokenRegistryKV,
 } from '../index.js';
 
@@ -67,6 +69,69 @@ describe('Strict AI & Catalog Contracts', () => {
 
     const parsed = AnalyzeMealResponseSchema.safeParse(withHallucinatedKcal);
     expect(parsed.success).toBe(false);
+  });
+
+  it('accepts beverage units (cup/glass) and oil_level_guess none, normalizes synonyms, and still rejects kcal', () => {
+    const teaJson = JSON.stringify({
+      dishes: [
+        {
+          name: 'Masala Chai',
+          canonical_hint: 'masala chai',
+          components: ['tea', 'milk', 'sugar'],
+          portion_unit: 'mug',
+          portion_qty: 1,
+          oil_level_guess: 'none',
+          is_restaurant_guess: false,
+          confidence: 'high',
+        },
+      ],
+      is_multi_item_thali: false,
+    });
+    const okRes = parseStrictMealResponse(teaJson, 'byok_gemini');
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.data.dishes[0]?.portion_unit).toBe('cup');
+      expect(okRes.data.dishes[0]?.oil_level_guess).toBe('none');
+    }
+
+    const badTeaJson = JSON.stringify({
+      dishes: [
+        {
+          name: 'Masala Chai',
+          canonical_hint: 'masala chai',
+          components: ['tea', 'milk'],
+          portion_unit: 'cup',
+          portion_qty: 1,
+          oil_level_guess: 'none',
+          is_restaurant_guess: false,
+          confidence: 'high',
+          kcal: 90,
+        },
+      ],
+      is_multi_item_thali: false,
+    });
+    expect(parseStrictMealResponse(badTeaJson, 'byok_gemini').ok).toBe(false);
+  });
+
+  it('matches tea/chai multi-word queries accurately without false substring hits on steamed pudding', () => {
+    const miniCatalog = [
+      { id: 'indb:ASC001', name_en: 'Hot tea (Garam Chai)', aliases: [], state: 'cooked' as const },
+      { id: 'indb:ASC319', name_en: 'Triffle pudding', aliases: [], state: 'cooked' as const },
+      { id: 'indb:ASC322', name_en: 'Steamed orange pudding', aliases: [], state: 'cooked' as const },
+      { id: 'ifct:TEA1', name_en: 'Tea, black, infusion, average', aliases: [], state: 'raw' as const },
+      { id: 'ifct:TEA2', name_en: 'Tea, green, infusion', aliases: [], state: 'raw' as const },
+    ];
+
+    expect(searchFoodsByAlias('masala chai', miniCatalog)[0]?.food.id).toBe('indb:ASC001');
+    expect(searchFoodsByAlias('cup of tea', miniCatalog)[0]?.food.id).toBe('indb:ASC001');
+    expect(searchFoodsByAlias('milk tea', miniCatalog)[0]?.food.id).toBe('indb:ASC001');
+    expect(searchFoodsByAlias('black tea', miniCatalog)[0]?.food.id).toBe('ifct:TEA1');
+    expect(searchFoodsByAlias('green tea', miniCatalog)[0]?.food.id).toBe('ifct:TEA2');
+
+    // "tea" must NOT match "Steamed orange pudding" via s-tea-med
+    const teaHits = searchFoodsByAlias('tea', miniCatalog);
+    expect(teaHits.some((h) => h.food.id === 'indb:ASC322')).toBe(false);
+    expect(teaHits[0]?.food.id).toBe('indb:ASC001');
   });
 
   it('validates /api/ocr-label raw per-100g values and rejects extra calculated totals', () => {

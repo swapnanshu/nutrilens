@@ -10,6 +10,12 @@ import {
   ocrLabelWithTier3,
   resolveDetectedDishesToDraftItems,
 } from '../lib/tier3Vision.js';
+import {
+  decidePlateVisionRoute,
+  recognizePlateOnlineFirst,
+} from '../lib/visionRouting.js';
+import type { PreparedPlateImage } from '../lib/imagePrep.js';
+import type { ProfileRecord } from '@nutrilens/shared';
 
 const SAMPLE_FOODS: FoodRecord[] = [
   {
@@ -287,5 +293,166 @@ describe('M3 Client Tier 3 Cloud Relay, BYOK Consent Gate & Label OCR', () => {
       expect(saved.nutrients_per_100g.added_sugar_g).toBeNull();
       expect(saved.allergen_tags).toEqual(['peanuts']);
     }
+  });
+
+  it('routes online captures to frontier Cloud AI first and skips SigLIP when Cloud succeeds', async () => {
+    const teaFood: FoodRecord = {
+      id: 'indb:ASC001',
+      source: 'indb',
+      state: 'cooked',
+      name_en: 'Hot tea (Garam Chai)',
+      aliases: [],
+      cuisine_tags: ['north_indian', 'maharashtrian'],
+      diet_tags: ['veg'],
+      default_unit: 'cup',
+      grams_per_unit: 150,
+      nutrients_per_100g: {
+        kcal: 55,
+        protein_g: 1.6,
+        carbs_g: 7.5,
+        fat_g: 2.0,
+        fibre_g: 0,
+        sodium_mg: 25,
+        added_sugar_g: 5,
+        iron_mg: null,
+        calcium_mg: 52,
+        vit_c_mg: null,
+        folate_ug: null,
+        vit_b12_ug: null,
+      },
+      variance_pct: 0.15,
+    };
+    const triffleFood: FoodRecord = {
+      ...teaFood,
+      id: 'indb:ASC319',
+      name_en: 'Triffle pudding',
+    };
+    await db.foods.bulkPut([teaFood, triffleFood]);
+    await db.settings.put({ key: 'family_token', value: 'fam-test-token-123' });
+
+    const fullProfile: ProfileRecord = {
+      id: 'p_route',
+      name: 'Test',
+      age_group: 'adult_18_59',
+      age_years: 30,
+      sex: 'male',
+      height_cm: 175,
+      weight_kg: 72,
+      activity_level: 2,
+      goal: 'maintain',
+      condition_modes: [],
+      clinical_exclusion: false,
+      numbers_hidden_mode: false,
+      diet_preference: 'veg',
+      preferred_cuisines: ['maharashtrian'],
+      vessel_calibration: TEST_PROFILE.vessel_calibration,
+      meal_splits: { breakfast: 0.25, lunch: 0.35, snack: 0.1, dinner: 0.3 },
+      updated_at: Date.now(),
+    };
+
+    const dummyImg: PreparedPlateImage = {
+      blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }),
+      previewUrl: 'blob:tea',
+      width: 64,
+      height: 64,
+      rgba: new Uint8ClampedArray(64 * 64 * 4),
+    };
+
+    const siglipSpy = vi.fn(async () => ({
+      status: 'ok' as const,
+      chips: [],
+      embedding: null,
+      backend: 'wasm' as const,
+      durationMs: 120,
+    }));
+
+    // 1. Online + Cloud configured -> trusts Frontier AI, NEVER runs SigLIP
+    const onlineOutcome = await recognizePlateOnlineFirst({
+      db,
+      image: dummyImg,
+      profile: fullProfile,
+      mealSlot: 'snack',
+      isOnline: true,
+      encodeImageImpl: async () => VALID_B64,
+      analyzeCloudImpl: async (_db, _opts) => {
+        const dishes = [
+          {
+            name: 'Masala Chai',
+            canonical_hint: 'masala chai',
+            components: ['tea', 'milk', 'sugar'],
+            portion_unit: 'cup' as const,
+            portion_qty: 1,
+            oil_level_guess: 'none' as const,
+            is_restaurant_guess: false,
+            confidence: 'high' as const,
+          },
+        ];
+        const draftItems = await resolveDetectedDishesToDraftItems(
+          db,
+          dishes,
+          fullProfile.preferred_cuisines,
+          fullProfile.vessel_calibration,
+        );
+        return {
+          status: 'ok',
+          provider: 'cloudflare_ai',
+          response: { dishes, is_multi_item_thali: false, provider: 'cloudflare_ai' },
+          draftItems,
+          durationMs: 950,
+        };
+      },
+      analyzeSiglipImpl: siglipSpy,
+    });
+
+    expect(onlineOutcome.source).toBe('cloud');
+    expect(siglipSpy).not.toHaveBeenCalled();
+    if (onlineOutcome.source === 'cloud') {
+      expect(onlineOutcome.cloud.draftItems).toHaveLength(1);
+      expect(onlineOutcome.cloud.draftItems[0]?.food.id).toBe('indb:ASC001');
+      expect(onlineOutcome.cloud.draftItems[0]?.unit).toBe('cup');
+    }
+
+    // 2. Offline -> NEVER calls Cloud, relies on SigLIP directly
+    const cloudSpy = vi.fn();
+    const offlineOutcome = await recognizePlateOnlineFirst({
+      db,
+      image: dummyImg,
+      profile: fullProfile,
+      mealSlot: 'snack',
+      isOnline: false,
+      analyzeCloudImpl: cloudSpy,
+      analyzeSiglipImpl: siglipSpy,
+    });
+    expect(offlineOutcome.source).toBe('siglip_offline');
+    expect(cloudSpy).not.toHaveBeenCalled();
+    expect(siglipSpy).toHaveBeenCalledTimes(1);
+
+    // 3. Online + Cloud failure -> falls back cleanly to SigLIP
+    const fallbackOutcome = await recognizePlateOnlineFirst({
+      db,
+      image: dummyImg,
+      profile: fullProfile,
+      mealSlot: 'snack',
+      isOnline: true,
+      encodeImageImpl: async () => VALID_B64,
+      analyzeCloudImpl: async () => ({
+        status: 'timeout',
+        message: 'Cloud timed out at 15 s.',
+      }),
+      analyzeSiglipImpl: siglipSpy,
+    });
+    expect(fallbackOutcome.source).toBe('siglip_fallback');
+    expect(siglipSpy).toHaveBeenCalledTimes(2);
+
+    // Route helper verification
+    expect(decidePlateVisionRoute(true, { familyToken: 'tok', byokKey: null, byokConsentTs: null })).toBe(
+      'cloud_first',
+    );
+    expect(decidePlateVisionRoute(false, { familyToken: 'tok', byokKey: null, byokConsentTs: null })).toBe(
+      'offline_siglip',
+    );
+    expect(decidePlateVisionRoute(true, { familyToken: null, byokKey: null, byokConsentTs: null })).toBe(
+      'unconfigured_local',
+    );
   });
 });

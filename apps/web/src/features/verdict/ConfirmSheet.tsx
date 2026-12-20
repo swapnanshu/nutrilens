@@ -31,6 +31,7 @@ export interface ConfirmPlateVisionSession {
   hasEmbedding: boolean;
   needsDownload: boolean;
   cloudRefining?: boolean;
+  cloudTargetLabel?: string | null;
   cloudSlowHint?: boolean;
   cloudProvider?: 'cloudflare_ai' | 'byok_gemini' | null;
   cloudDurationMs?: number | null;
@@ -131,9 +132,22 @@ export function ConfirmSheet({
             <h1 className="nl-heading">Confirm Plate</h1>
             <div className="hit-meta-row">
               <span className="nl-pill">{MEAL_SLOT_LABELS[mealSlot]} · Adaptive portions</span>
-              {visionSession?.analyzing ? (
+              {visionSession?.cloudRefining ? (
                 <span className="nl-pill nl-pill-saffron" aria-live="polite">
-                  Analyzing on-device…
+                  {visionSession.cloudSlowHint
+                    ? `Still identifying with ${visionSession.cloudTargetLabel ?? 'Cloud AI'}…`
+                    : `Identifying with ${visionSession.cloudTargetLabel ?? 'Cloud AI'}…`}
+                </span>
+              ) : visionSession?.cloudProvider ? (
+                <span className="nl-pill nl-pill-emerald tnum">
+                  {visionSession.cloudProvider === 'byok_gemini' ? 'BYOK Gemini' : 'Cloud AI'}
+                  {visionSession.cloudDurationMs
+                    ? ` · ${(visionSession.cloudDurationMs / 1000).toFixed(1)}s`
+                    : ''}
+                </span>
+              ) : visionSession?.analyzing ? (
+                <span className="nl-pill nl-pill-saffron" aria-live="polite">
+                  Analyzing offline (SigLIP)…
                 </span>
               ) : visionSession?.durationMs !== null && visionSession?.durationMs !== undefined ? (
                 <span className="nl-pill nl-pill-emerald tnum">
@@ -141,16 +155,9 @@ export function ConfirmSheet({
                   {visionSession.durationMs} ms
                 </span>
               ) : null}
-              {visionSession?.cloudRefining ? (
-                <span className="nl-pill nl-pill-saffron" aria-live="polite">
-                  {visionSession.cloudSlowHint ? 'Still refining thali…' : 'Refining thali…'}
-                </span>
-              ) : visionSession?.cloudProvider ? (
-                <span className="nl-pill nl-pill-emerald tnum">
-                  {visionSession.cloudProvider === 'byok_gemini' ? 'BYOK Gemini' : 'Cloud Thali'}
-                  {visionSession.cloudDurationMs ? ` · ${(visionSession.cloudDurationMs / 1000).toFixed(1)}s` : ''}
-                </span>
-              ) : visionSession?.cloudLocalModePill ? (
+              {!visionSession?.cloudRefining &&
+              !visionSession?.cloudProvider &&
+              visionSession?.cloudLocalModePill ? (
                 <span className="nl-pill" aria-live="polite">
                   {visionSession.cloudLocalModePill}
                 </span>
@@ -168,9 +175,9 @@ export function ConfirmSheet({
         </button>
       </header>
 
-      {visionSession && visionSession.chips.length > 0 ? (
-        <section className="stack-xs" aria-label="On-device Top-5 dish suggestions">
-          <span className="field-label">Top-5 On-Device Matches (1-tap swap)</span>
+      {visionSession && !visionSession.cloudProvider && visionSession.chips.length > 0 ? (
+        <section className="stack-xs" aria-label="Offline Top-5 dish suggestions">
+          <span className="field-label">Offline SigLIP Suggestions (1-tap swap)</span>
           <div className="vision-chip-strip" role="list">
             {visionSession.chips.map((chip) => {
               const selected = visionSession.selectedChipId === chip.id;

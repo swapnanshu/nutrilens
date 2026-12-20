@@ -29,6 +29,9 @@ export interface CameraViewfinderProps {
   profile: ProfileRecord;
   topRecipe: HouseRecipeRecord | null;
   vision: VisionModelState;
+  isOnline?: boolean;
+  hasByokCloud?: boolean;
+  hasRelayCloud?: boolean;
   activeLeftoverCount: number;
   onBackHome: () => void;
   onOpenProfileSwitcher: () => void;
@@ -45,6 +48,9 @@ export function CameraViewfinder({
   profile,
   topRecipe,
   vision,
+  isOnline = true,
+  hasByokCloud = false,
+  hasRelayCloud = false,
   activeLeftoverCount,
   onBackHome,
   onOpenProfileSwitcher,
@@ -283,13 +289,22 @@ export function CameraViewfinder({
     }
   }
 
-  const visionBadge = vision.capabilities?.lowRam
+  const localFallbackLabel = vision.capabilities?.lowRam
     ? 'Tier 1 Search (<4 GB)'
     : vision.downloading
       ? `SigLIP ${vision.progressPct}%`
       : vision.downloaded
         ? `SigLIP (${vision.activeBackend === 'webgpu' ? 'WebGPU' : 'WASM'})`
         : 'SigLIP not downloaded';
+
+  const visionBadge =
+    isOnline && hasByokCloud
+      ? 'Online · BYOK Gemini (SigLIP offline fallback)'
+      : isOnline && hasRelayCloud
+        ? 'Online · Cloud AI (SigLIP offline fallback)'
+        : !isOnline
+          ? `Offline · ${localFallbackLabel}`
+          : `Local · ${localFallbackLabel} (Add Cloud AI in Settings)`;
 
   return (
     <main className="camera-shell">
