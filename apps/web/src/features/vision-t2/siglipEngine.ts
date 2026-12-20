@@ -41,7 +41,14 @@ interface LoadedEngine {
 let loadedEngine: LoadedEngine | null = null;
 let loadingPromise: Promise<LoadedEngine> | null = null;
 
-function configureTransformersEnv(): void {
+function supportsWebAssemblyJspi(): boolean {
+  return (
+    typeof WebAssembly !== 'undefined' &&
+    typeof (WebAssembly as unknown as { Suspending?: unknown }).Suspending === 'function'
+  );
+}
+
+function configureTransformersEnv(useJspiWebGpu: boolean): void {
   env.allowLocalModels = false;
   env.useBrowserCache = true;
   // Disable Transformers.js blob: URL wrapping for WASM factory so strict CSP
@@ -52,11 +59,14 @@ function configureTransformersEnv(): void {
   }
 
   // Point ONNX Runtime Web strictly to exact self-hosted /wasm/ort/ files (zero CDN, zero 404).
+  // - JSPI build (16.8 MB) exports `webgpuInit` and supports both WebGPU + WASM.
+  // - Standard build (14.26 MB) supports CPU SIMD WASM on browsers without JSPI (e.g. older Safari).
   const onnxBackend = env.backends.onnx;
   if (onnxBackend?.wasm) {
+    const suffix = useJspiWebGpu ? '.jspi' : '';
     onnxBackend.wasm.wasmPaths = {
-      mjs: '/wasm/ort/ort-wasm-simd-threaded.mjs',
-      wasm: '/wasm/ort/ort-wasm-simd-threaded.wasm',
+      mjs: `/wasm/ort/ort-wasm-simd-threaded${suffix}.mjs`,
+      wasm: `/wasm/ort/ort-wasm-simd-threaded${suffix}.wasm`,
     };
     // Single-threaded WASM avoids requiring Cross-Origin-Isolation (COOP/COEP) headers.
     onnxBackend.wasm.numThreads = 1;
@@ -65,9 +75,10 @@ function configureTransformersEnv(): void {
 
 async function initModelWithBackend(
   backend: VisionBackend,
+  useJspiWebGpu: boolean,
   onProgress?: (p: SiglipDownloadProgress) => void,
 ): Promise<LoadedEngine> {
-  configureTransformersEnv();
+  configureTransformersEnv(useJspiWebGpu);
 
   let lastFile = '';
   const progressCallback = (info: {
@@ -136,17 +147,23 @@ export async function loadSiglipVisionModel(
 
   loadingPromise = (async () => {
     try {
-      if (preferredBackend === 'webgpu') {
+      const canUseJspiWebGpu = preferredBackend === 'webgpu' && supportsWebAssemblyJspi();
+      if (canUseJspiWebGpu) {
         try {
-          const engine = await initModelWithBackend('webgpu', onProgress);
+          const engine = await initModelWithBackend('webgpu', true, onProgress);
           loadedEngine = engine;
           return engine;
         } catch (webgpuErr) {
           logDiagnostic('warn', 'siglip', 'WebGPU init failed; falling back to self-hosted WASM', webgpuErr);
-          // Graceful fallback to self-hosted WASM if WebGPU adapter/shader/JSEP fails
+          // Graceful fallback to WASM using the already-configured JSPI WASM runtime
+          const engine = await initModelWithBackend('wasm', true, onProgress);
+          loadedEngine = engine;
+          return engine;
         }
       }
-      const engine = await initModelWithBackend('wasm', onProgress);
+      // Without JSPI, skip WebGPU completely and initialize CPU SIMD WASM directly
+      // so onnxruntime-web never invokes `webgpuInit` on the CPU-only WASM binary.
+      const engine = await initModelWithBackend('wasm', false, onProgress);
       loadedEngine = engine;
       return engine;
     } finally {
