@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   computeProfileGuidance,
   evaluateFreshnessTimer,
@@ -13,6 +14,8 @@ import { BottomDock, type DockTab } from '../../components/BottomDock.js';
 import {
   CalendarIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   ClockIcon,
   PlusIcon,
   SearchIcon,
@@ -23,13 +26,16 @@ import {
 import { MacroRingSvg } from '../../components/MacroRingSvg.js';
 import { ProgressMeter } from '../../components/ProgressMeter.js';
 import type { CatalogSeederState } from '../../db/useCatalogSeeder.js';
-import { ALL_MEAL_SLOTS, formatRange, MEAL_SLOT_LABELS } from '../../lib/date.js';
+import { ALL_MEAL_SLOTS, formatDateStepperLabel, formatLoggedOnLabel, formatMealsSectionHeading, formatRange, isPastDateIso, MEAL_SLOT_LABELS } from '../../lib/date.js';
+import { DateCalendarSheet } from './DateCalendarSheet.js';
 import { sumDailyLoggedMacros } from '../verdict/verdictEngine.js';
 import type { VisionModelState } from '../vision-t2/useVisionModel.js';
 
 export interface TodayHomeProps {
   profile: ProfileRecord;
-  todayLogs: readonly MealLogRecord[];
+  selectedDateIso: string;
+  todayIso: string;
+  dayLogs: readonly MealLogRecord[];
   houseRecipes: readonly HouseRecipeRecord[];
   activeTimers: readonly FreshnessTimerRecord[];
   seeder: CatalogSeederState;
@@ -38,6 +44,10 @@ export interface TodayHomeProps {
   onDismissVisionBanner: () => void;
   activeTab: DockTab;
   statusNotice: string | null;
+  onPrevDay: () => void;
+  onNextDay: () => void;
+  onSelectDate: (dateIso: string) => void;
+  onBackToToday: () => void;
   onSelectTab: (tab: DockTab) => void;
   onOpenProfileSwitcher: () => void;
   onOpenSettings: () => void;
@@ -52,7 +62,9 @@ export interface TodayHomeProps {
 
 export function TodayHome({
   profile,
-  todayLogs,
+  selectedDateIso,
+  todayIso,
+  dayLogs,
   houseRecipes,
   activeTimers,
   seeder,
@@ -61,6 +73,10 @@ export function TodayHome({
   onDismissVisionBanner,
   activeTab,
   statusNotice,
+  onPrevDay,
+  onNextDay,
+  onSelectDate,
+  onBackToToday,
   onSelectTab,
   onOpenProfileSwitcher,
   onOpenSettings,
@@ -72,8 +88,15 @@ export function TodayHome({
   onSaveLeftoverFromLog,
   onDeleteLog,
 }: TodayHomeProps) {
+  const [calendarOpen, setCalendarOpen] = useState(false);
+
   const guidance = computeProfileGuidance(profile);
-  const daily = sumDailyLoggedMacros(todayLogs);
+  const daily = sumDailyLoggedMacros(dayLogs);
+
+  const isPastDate = isPastDateIso(selectedDateIso, todayIso);
+  const dateLabel = formatDateStepperLabel(selectedDateIso, todayIso);
+  const loggedOnLabel = formatLoggedOnLabel(selectedDateIso, todayIso);
+  const mealsHeading = formatMealsSectionHeading(selectedDateIso, todayIso);
 
   const isYouth = profile.age_group === 'under_18';
   const isQualitativeOnly =
@@ -90,11 +113,13 @@ export function TodayHome({
   const offPct =
     seeder.offTotal > 0 ? Math.round((seeder.offInserted / seeder.offTotal) * 100) : 0;
 
-  const loggedItemCount = todayLogs.reduce((acc, log) => acc + log.items.length, 0);
+  const loggedItemCount = dayLogs.reduce((acc, log) => acc + log.items.length, 0);
 
-  const urgentTimer = [...activeTimers]
-    .filter((t) => isUrgentFreshnessTimer(t))
-    .sort((a, b) => a.expires_at - b.expires_at)[0] ?? null;
+  const urgentTimer = !isPastDate
+    ? ([...activeTimers]
+        .filter((t) => isUrgentFreshnessTimer(t))
+        .sort((a, b) => a.expires_at - b.expires_at)[0] ?? null)
+    : null;
   const urgentEval = urgentTimer ? evaluateFreshnessTimer(urgentTimer) : null;
 
   return (
@@ -129,7 +154,47 @@ export function TodayHome({
         </div>
       </header>
 
-      {seeder.iosNonStandalone ? (
+      {/* Compact Date Stepper Pill (Single-Day Scope, Future Dates Disabled) */}
+      <div className="date-stepper-row">
+        <nav className="date-stepper-pill" aria-label="Select log date">
+          <button
+            type="button"
+            className="date-stepper-btn"
+            aria-label="Previous day"
+            onClick={onPrevDay}
+          >
+            <ChevronLeftIcon />
+          </button>
+          <button
+            type="button"
+            className="date-stepper-label-btn tnum"
+            aria-label={`Open calendar, currently ${dateLabel}`}
+            aria-haspopup="dialog"
+            aria-expanded={calendarOpen}
+            onClick={() => setCalendarOpen(true)}
+          >
+            <CalendarIcon className="date-stepper-cal-icon" />
+            <span aria-live="polite">{dateLabel}</span>
+          </button>
+          <button
+            type="button"
+            className="date-stepper-btn"
+            aria-label="Next day"
+            disabled={!isPastDate}
+            onClick={onNextDay}
+          >
+            <ChevronRightIcon />
+          </button>
+        </nav>
+
+        {isPastDate ? (
+          <button type="button" className="back-to-today-chip" onClick={onBackToToday}>
+            Back to Today
+          </button>
+        ) : null}
+      </div>
+
+      {!isPastDate && seeder.iosNonStandalone ? (
         <section className="nl-card stack-xs" aria-live="polite">
           <span className="nl-pill nl-pill-saffron">Add to Home Screen</span>
           <p className="field-note">
@@ -139,7 +204,10 @@ export function TodayHome({
         </section>
       ) : null}
 
-      {vision.capabilities?.eligibleForSiglip && !vision.downloaded && !visionBannerDismissed ? (
+      {!isPastDate &&
+      vision.capabilities?.eligibleForSiglip &&
+      !vision.downloaded &&
+      !visionBannerDismissed ? (
         <section className="nl-card stack-sm" aria-label="Offline vision Wi-Fi download prompt">
           <div className="row-between">
             <span className="nl-pill nl-pill-emerald">Offline Photo Recognition</span>
@@ -187,11 +255,18 @@ export function TodayHome({
         </section>
       ) : null}
 
-      {/* Remaining-Today Hero Card (Adapted to all 6 Profile Safety Modes) */}
+      {/* Remaining-Today / Past-Day Hero Card (Adapted to all 6 Profile Safety Modes) */}
       {isYouth ? (
-        <section className="nl-card stack-md" aria-label="Today plate balance">
+        <section
+          className="nl-card stack-md"
+          aria-label={isPastDate ? `${dateLabel} plate balance` : 'Today plate balance'}
+        >
           <div className="row-between">
-            <h1 className="nl-heading">Today&apos;s Plate Balance</h1>
+            <h1 className="nl-heading">
+              {isPastDate
+                ? `${dateLabel === 'Yesterday' ? "Yesterday's" : dateLabel} Plate Balance`
+                : "Today's Plate Balance"}
+            </h1>
             <span className="nl-pill nl-pill-emerald">Under-18</span>
           </div>
           <div className="stack-sm">
@@ -201,7 +276,7 @@ export function TodayHome({
                 <span className="nl-muted">Aim for half your plate</span>
               </div>
               <ProgressMeter
-                value={Math.min(3, todayLogs.length)}
+                value={Math.min(3, dayLogs.length)}
                 max={3}
                 label="Veggies and fruit progress"
                 tone="emerald"
@@ -213,7 +288,7 @@ export function TodayHome({
                 <span className="nl-muted">Roti, millets, brown rice</span>
               </div>
               <ProgressMeter
-                value={Math.min(3, todayLogs.length)}
+                value={Math.min(3, dayLogs.length)}
                 max={3}
                 label="Whole grains progress"
                 tone="emerald"
@@ -225,7 +300,7 @@ export function TodayHome({
                 <span className="nl-muted">Growing-body protein</span>
               </div>
               <ProgressMeter
-                value={Math.min(3, todayLogs.length)}
+                value={Math.min(3, dayLogs.length)}
                 max={3}
                 label="Dal and curd progress"
                 tone="emerald"
@@ -234,16 +309,19 @@ export function TodayHome({
           </div>
         </section>
       ) : isQualitativeOnly ? (
-        <section className="nl-card stack-md" aria-label="Today meal summary">
+        <section
+          className="nl-card stack-md"
+          aria-label={isPastDate ? `${dateLabel} meal summary` : 'Today meal summary'}
+        >
           <div className="row-between">
-            <h1 className="nl-heading">Today&apos;s Meals</h1>
+            <h1 className="nl-heading">{isPastDate ? loggedOnLabel : "Today's Meals"}</h1>
             <span className="nl-pill nl-pill-emerald">
               {profile.clinical_exclusion ? 'Clinical Mode' : 'Numbers-Hidden'}
             </span>
           </div>
           <div className="chip-wrap">
             <span className="nl-pill tnum">
-              {todayLogs.length} {todayLogs.length === 1 ? 'meal' : 'meals'} logged
+              {dayLogs.length} {dayLogs.length === 1 ? 'meal' : 'meals'} logged
             </span>
             <span className="nl-pill tnum">
               {loggedItemCount} {loggedItemCount === 1 ? 'dish' : 'dishes'}
@@ -252,21 +330,32 @@ export function TodayHome({
           </div>
         </section>
       ) : (
-        <section className="nl-card stack-md" aria-label="Remaining today budget">
+        <section
+          className="nl-card stack-md"
+          aria-label={isPastDate ? loggedOnLabel : 'Remaining today budget'}
+        >
           <div className="row-between">
             <div className="stack-xs">
-              <span className="nl-muted">Remaining Today</span>
+              <span className="nl-muted">{loggedOnLabel}</span>
               <h1 className="nl-heading kcal-hero tnum">
-                {dailyTarget ? `${remainingLow}–${remainingHigh} kcal` : 'Complete setup'}
+                {isPastDate
+                  ? dayLogs.length > 0
+                    ? `${daily.kcalLow}–${daily.kcalHigh} kcal`
+                    : 'No meals logged'
+                  : dailyTarget
+                    ? `${remainingLow}–${remainingHigh} kcal`
+                    : 'Complete setup'}
               </h1>
               <span className="hit-meta tnum">
-                Logged ~{daily.kcalMid} / {dailyTarget?.daily_kcal ?? 0} kcal
+                {isPastDate
+                  ? `Target ~${dailyTarget?.daily_kcal ?? 0} kcal · ${dayLogs.length} ${dayLogs.length === 1 ? 'meal' : 'meals'}`
+                  : `Logged ~${daily.kcalMid} / ${dailyTarget?.daily_kcal ?? 0} kcal`}
               </span>
             </div>
             <MacroRingSvg
               percent={usedPct}
               valueLabel={`${usedPct}%`}
-              subLabel="Used"
+              subLabel={isPastDate ? 'Of target' : 'Used'}
               ariaLabel={`${usedPct} percent of daily energy estimate logged`}
               tone={usedPct > 105 ? 'coral' : usedPct > 85 ? 'saffron' : 'emerald'}
             />
@@ -401,12 +490,12 @@ export function TodayHome({
         )}
       </section>
 
-      {/* Today's 4 Meal Slots */}
+      {/* 4 Meal Slots (Scoped to selectedDateIso) */}
       <section className="stack-sm">
-        <h2 className="nl-heading section-subhead">Today&apos;s Meals</h2>
+        <h2 className="nl-heading section-subhead">{mealsHeading}</h2>
         <div className="stack-sm">
           {ALL_MEAL_SLOTS.map((slot) => {
-            const slotLogs = todayLogs.filter((log) => log.meal_slot === slot);
+            const slotLogs = dayLogs.filter((log) => log.meal_slot === slot);
             return (
               <article key={slot} className="nl-card stack-sm">
                 <div className="row-between">
@@ -414,7 +503,11 @@ export function TodayHome({
                   <button
                     type="button"
                     className="slot-log-btn"
-                    aria-label={`Log ${MEAL_SLOT_LABELS[slot]}`}
+                    aria-label={
+                      isPastDate
+                        ? `Log ${MEAL_SLOT_LABELS[slot]} for ${dateLabel}`
+                        : `Log ${MEAL_SLOT_LABELS[slot]}`
+                    }
                     onClick={() => onOpenSearchForSlot(slot)}
                   >
                     <PlusIcon />
@@ -423,7 +516,7 @@ export function TodayHome({
                 </div>
 
                 {slotLogs.length === 0 ? (
-                  <p className="field-note">Not logged yet</p>
+                  <p className="field-note">{isPastDate ? 'Nothing logged' : 'Not logged yet'}</p>
                 ) : (
                   <div className="stack-xs">
                     {slotLogs.map((log) => {
@@ -442,14 +535,16 @@ export function TodayHome({
                             ) : null}
                           </div>
                           <div className="row-compact">
-                            <button
-                              type="button"
-                              className="nl-icon-btn"
-                              aria-label={`Save leftover timer for ${MEAL_SLOT_LABELS[slot]}`}
-                              onClick={() => onSaveLeftoverFromLog(log)}
-                            >
-                              <ClockIcon />
-                            </button>
+                            {!isPastDate ? (
+                              <button
+                                type="button"
+                                className="nl-icon-btn"
+                                aria-label={`Save leftover timer for ${MEAL_SLOT_LABELS[slot]}`}
+                                onClick={() => onSaveLeftoverFromLog(log)}
+                              >
+                                <ClockIcon />
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className="nl-icon-btn"
@@ -482,6 +577,16 @@ export function TodayHome({
         onSelectTab={onSelectTab}
         onOpenScan={onOpenScan}
       />
+
+      {calendarOpen ? (
+        <DateCalendarSheet
+          profileId={profile.id}
+          selectedDateIso={selectedDateIso}
+          todayIso={todayIso}
+          onSelectDate={onSelectDate}
+          onClose={() => setCalendarOpen(false)}
+        />
+      ) : null}
     </main>
   );
 }

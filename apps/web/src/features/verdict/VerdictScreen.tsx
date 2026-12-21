@@ -2,12 +2,20 @@ import { useState } from 'react';
 import type { MealSlot, OptionalMicronutrientKey, ProfileRecord } from '@nutrilens/shared';
 import { ArrowLeftIcon, ChevronDownIcon, ClockIcon } from '../../components/Icons.js';
 import { ProgressMeter } from '../../components/ProgressMeter.js';
-import { formatRange, MEAL_SLOT_LABELS } from '../../lib/date.js';
+import {
+  formatBackfillCtaLabel,
+  formatDateStepperLabel,
+  formatRange,
+  isPastDateIso,
+  MEAL_SLOT_LABELS,
+} from '../../lib/date.js';
 import type { VerdictResult } from './verdictEngine.js';
 
 export interface VerdictScreenProps {
   profile: ProfileRecord;
   mealSlot: MealSlot;
+  selectedDateIso?: string;
+  todayIso?: string;
   verdict: VerdictResult;
   onBack: () => void;
   onOpenProfileSwitcher: () => void;
@@ -117,6 +125,8 @@ function DiabetesCarbMarkerSvg({
 export function VerdictScreen({
   profile,
   mealSlot,
+  selectedDateIso,
+  todayIso,
   verdict,
   onBack,
   onOpenProfileSwitcher,
@@ -126,6 +136,13 @@ export function VerdictScreen({
 }: VerdictScreenProps) {
   const [microsOpen, setMicrosOpen] = useState(false);
   const [logging, setLogging] = useState(false);
+
+  const isPastDate =
+    selectedDateIso && todayIso ? isPastDateIso(selectedDateIso, todayIso) : false;
+  const dateLabel =
+    selectedDateIso && todayIso ? formatDateStepperLabel(selectedDateIso, todayIso) : 'Today';
+  const logCtaLabel =
+    selectedDateIso && todayIso ? formatBackfillCtaLabel(selectedDateIso, todayIso) : 'Eat & Log';
 
   const isYouth = profile.age_group === 'under_18';
   const isQualitativeOnly =
@@ -192,7 +209,9 @@ export function VerdictScreen({
       {/* Mode 5: Youth (under_18) — Qualitative Plate Balance ONLY, zero kcal digits */}
       {isYouth ? (
         <section className="nl-card stack-md" aria-live="polite">
-          <span className="nl-pill nl-pill-emerald">Plate Balance · Under-18</span>
+          <span className="nl-pill nl-pill-emerald">
+            Plate Balance · Under-18{isPastDate ? ` · ${dateLabel}` : ''}
+          </span>
           <h1 className="nl-heading verdict-headline">{verdict.headline}</h1>
 
           <div className="stack-sm">
@@ -249,6 +268,7 @@ export function VerdictScreen({
         <section className="nl-card stack-md" aria-live="polite">
           <span className="nl-pill nl-pill-emerald">
             {profile.clinical_exclusion ? 'Clinical Mode · Breakdown Only' : 'Numbers-Hidden Mode'}
+            {isPastDate ? ` · ${dateLabel}` : ''}
           </span>
           <h1 className="nl-heading verdict-headline">{verdict.headline}</h1>
 
@@ -269,7 +289,11 @@ export function VerdictScreen({
         <>
           <section className="nl-card stack-md" aria-live="polite">
             <div className="row-between">
-              <span className="nl-pill nl-pill-emerald">Pre-Meal Verdict</span>
+              {isPastDate ? (
+                <span className="nl-pill nl-pill-saffron tnum">Backfilling {dateLabel}</span>
+              ) : (
+                <span className="nl-pill nl-pill-emerald">Pre-Meal Verdict</span>
+              )}
               {verdict.slotBudget ? (
                 <span className="nl-pill tnum">
                   ±15% slot ({formatRange(verdict.slotBudget.acceptance_band_kcal, 'kcal')})
@@ -367,10 +391,12 @@ export function VerdictScreen({
             </section>
           ) : null}
 
-          {/* Remaining-Today Projected Bars */}
+          {/* Remaining-Today / Past-Day Projected Bars */}
           {dailyTarget ? (
             <section className="nl-card stack-sm">
-              <h2 className="nl-heading section-subhead">Projected Remaining Today</h2>
+              <h2 className="nl-heading section-subhead">
+                {isPastDate ? `Projected for ${dateLabel}` : 'Projected Remaining Today'}
+              </h2>
 
               <div className="meter-row">
                 <div className="row-between">
@@ -469,18 +495,22 @@ export function VerdictScreen({
         </>
       )}
 
-      <footer className="sticky-action-dock">
-        <button type="button" className="nl-btn-glass" onClick={onOpenLeftoverTimer}>
-          <ClockIcon />
-          <span>Leftover Timer</span>
-        </button>
+      <footer
+        className={isPastDate ? 'sticky-action-dock sticky-action-dock-single' : 'sticky-action-dock'}
+      >
+        {!isPastDate ? (
+          <button type="button" className="nl-btn-glass" onClick={onOpenLeftoverTimer}>
+            <ClockIcon />
+            <span>Leftover Timer</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className="nl-btn-primary"
           disabled={logging}
           onClick={() => void handleLog()}
         >
-          {logging ? 'Logging…' : 'Eat & Log'}
+          {logging ? 'Logging…' : logCtaLabel}
         </button>
       </footer>
     </main>

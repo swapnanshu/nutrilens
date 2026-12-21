@@ -39,7 +39,14 @@ import {
 import { VerdictScreen } from './features/verdict/VerdictScreen.js';
 import type { VisionCandidateChip } from './features/vision-t2/siglipRanking.js';
 import { useVisionModel } from './features/vision-t2/useVisionModel.js';
-import { getTodayIso, guessCurrentMealSlot } from './lib/date.js';
+import {
+  clampToTodayIso,
+  formatDateStepperLabel,
+  getTodayIso,
+  guessCurrentMealSlot,
+  isPastDateIso,
+  stepDateIso,
+} from './lib/date.js';
 import { revokePreparedPlateImage, type PreparedPlateImage } from './lib/imagePrep.js';
 import {
   hasActiveByokConfig,
@@ -66,7 +73,8 @@ export function App() {
   const draftItemsRef = useRef<ConfirmDraftItem[]>([]);
   draftItemsRef.current = draftItems;
 
-  const [todayLogs, setTodayLogs] = useState<MealLogRecord[]>([]);
+  const [dayLogs, setDayLogs] = useState<MealLogRecord[]>([]);
+  const [selectedDateIso, setSelectedDateIso] = useState<string>(() => getTodayIso());
   const [houseRecipes, setHouseRecipes] = useState<HouseRecipeRecord[]>([]);
   const [activeTimers, setActiveTimers] = useState<FreshnessTimerRecord[]>([]);
   const [launchToCamera, setLaunchToCamera] = useState(false);
@@ -117,6 +125,8 @@ export function App() {
     nav.snapshot.overlay === 'leftover' ? nav.snapshot.leftoverLabel : null;
 
   const todayIso = getTodayIso();
+  const activeDateIso = clampToTodayIso(selectedDateIso, todayIso);
+  const isPastDate = isPastDateIso(activeDateIso, todayIso);
   const activeProfile = profilesState.activeProfile;
 
   useEffect(() => {
@@ -155,13 +165,13 @@ export function App() {
     if (activeProfile) {
       const logs = await db.meal_logs
         .where('[profile_id+date_iso]')
-        .equals([activeProfile.id, todayIso])
+        .equals([activeProfile.id, activeDateIso])
         .toArray();
-      setTodayLogs(logs);
+      setDayLogs(logs);
     } else {
-      setTodayLogs([]);
+      setDayLogs([]);
     }
-  }, [activeProfile, todayIso]);
+  }, [activeProfile, activeDateIso]);
 
   useEffect(() => {
     void refreshHomeData();
@@ -172,10 +182,10 @@ export function App() {
     return buildPreMealVerdict({
       profile: activeProfile,
       draftItems,
-      todayLogs,
+      todayLogs: dayLogs,
       mealSlot: activeSlot,
     });
-  }, [activeProfile, draftItems, todayLogs, activeSlot]);
+  }, [activeProfile, draftItems, dayLogs, activeSlot]);
 
   const clearPlateSession = useCallback(() => {
     activeCaptureSeqRef.current += 1;
@@ -454,7 +464,7 @@ export function App() {
     if (!activeProfile || !verdict) return;
     const record = createMealLogFromVerdict({
       profileId: activeProfile.id,
-      dateIso: todayIso,
+      dateIso: activeDateIso,
       mealSlot: activeSlot,
       draftItems,
       verdict,
@@ -463,7 +473,12 @@ export function App() {
     setDraftItems([]);
     clearPlateSession();
     nav.navigateResetHome();
-    setStatusNotice(`Logged to ${activeProfile.name}'s ${activeSlot}.`);
+    const dateLabel = formatDateStepperLabel(activeDateIso, todayIso);
+    setStatusNotice(
+      isPastDate
+        ? `Logged to ${activeProfile.name}'s ${activeSlot} (${dateLabel}).`
+        : `Logged to ${activeProfile.name}'s ${activeSlot}.`,
+    );
     await refreshHomeData();
   }
 
@@ -547,6 +562,8 @@ export function App() {
       ) : route.name === 'search' ? (
         <SearchSheet
           mealSlot={activeSlot}
+          selectedDateIso={activeDateIso}
+          todayIso={todayIso}
           preferredCuisines={activeProfile.preferred_cuisines}
           vessel={activeProfile.vessel_calibration}
           existingDraftCount={draftItems.length}
@@ -563,6 +580,8 @@ export function App() {
       ) : route.name === 'confirm' ? (
         <ConfirmSheet
           mealSlot={activeSlot}
+          selectedDateIso={activeDateIso}
+          todayIso={todayIso}
           items={draftItems}
           vessel={activeProfile.vessel_calibration}
           visionSession={plateSession}
@@ -651,6 +670,8 @@ export function App() {
         <VerdictScreen
           profile={activeProfile}
           mealSlot={activeSlot}
+          selectedDateIso={activeDateIso}
+          todayIso={todayIso}
           verdict={verdict}
           onBack={() => nav.navigateBack({ route: { name: 'confirm' }, overlay: 'none' })}
           onOpenProfileSwitcher={() => nav.navigatePush({ overlay: 'switcher' })}
@@ -724,7 +745,9 @@ export function App() {
       ) : (
         <TodayHome
           profile={activeProfile}
-          todayLogs={todayLogs}
+          selectedDateIso={activeDateIso}
+          todayIso={todayIso}
+          dayLogs={dayLogs}
           houseRecipes={houseRecipes}
           activeTimers={activeTimers}
           seeder={seeder}
@@ -733,6 +756,22 @@ export function App() {
           onDismissVisionBanner={() => setVisionBannerDismissed(true)}
           activeTab={activeTab}
           statusNotice={statusNotice}
+          onPrevDay={() => {
+            setStatusNotice(null);
+            setSelectedDateIso((curr) => stepDateIso(curr, -1, todayIso));
+          }}
+          onNextDay={() => {
+            setStatusNotice(null);
+            setSelectedDateIso((curr) => stepDateIso(curr, 1, todayIso));
+          }}
+          onSelectDate={(dateIso) => {
+            setStatusNotice(null);
+            setSelectedDateIso(clampToTodayIso(dateIso, todayIso));
+          }}
+          onBackToToday={() => {
+            setStatusNotice(null);
+            setSelectedDateIso(todayIso);
+          }}
           onSelectTab={handleSelectDockTab}
           onOpenProfileSwitcher={() => nav.navigatePush({ overlay: 'switcher' })}
           onOpenSettings={() => {

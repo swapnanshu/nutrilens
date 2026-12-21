@@ -16,12 +16,18 @@ import {
 } from '../../components/Icons.js';
 import { SlidingGlassTrack } from '../../components/SlidingGlassTrack.js';
 import { db } from '../../db/schema.js';
-import { MEAL_SLOT_LABELS } from '../../lib/date.js';
+import {
+  formatDateStepperLabel,
+  isPastDateIso,
+  MEAL_SLOT_LABELS,
+} from '../../lib/date.js';
 import { searchLocalCatalog, type LocalSearchHit } from './localSearch.js';
 import { useSpeechSearch } from './useSpeechSearch.js';
 
 export interface SearchSheetProps {
   mealSlot: MealSlot;
+  selectedDateIso?: string;
+  todayIso?: string;
   preferredCuisines: readonly string[];
   vessel: VesselCalibration;
   existingDraftCount: number;
@@ -39,6 +45,8 @@ const STATE_FILTER_OPTIONS: readonly { value: 'all' | FoodState; label: string }
 
 export function SearchSheet({
   mealSlot,
+  selectedDateIso,
+  todayIso,
   preferredCuisines,
   vessel,
   existingDraftCount,
@@ -51,6 +59,11 @@ export function SearchSheet({
   const [stateFilter, setStateFilter] = useState<'all' | FoodState>('all');
   const [hits, setHits] = useState<LocalSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
+
+  const isPastDate =
+    selectedDateIso && todayIso ? isPastDateIso(selectedDateIso, todayIso) : false;
+  const dateLabel =
+    selectedDateIso && todayIso ? formatDateStepperLabel(selectedDateIso, todayIso) : 'Today';
 
   const speech = useSpeechSearch((transcript) => {
     setQuery(transcript);
@@ -83,6 +96,9 @@ export function SearchSheet({
         </button>
         <div className="stack-xs text-center">
           <h1 className="nl-heading">Add to {MEAL_SLOT_LABELS[mealSlot]}</h1>
+          {isPastDate ? (
+            <span className="nl-pill nl-pill-saffron tnum">Backfilling {dateLabel}</span>
+          ) : null}
           {existingDraftCount > 0 ? (
             <span className="nl-pill nl-pill-emerald tnum">
               {existingDraftCount} {existingDraftCount === 1 ? 'item' : 'items'} on plate

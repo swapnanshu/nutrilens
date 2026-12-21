@@ -107,6 +107,8 @@ function rangeMid(range: [number, number] | null): number {
 }
 
 export function sumDailyLoggedMacros(logs: readonly MealLogRecord[]): {
+  kcalLow: number;
+  kcalHigh: number;
   kcalMid: number;
   proteinMid: number;
   carbsMid: number;
@@ -114,6 +116,8 @@ export function sumDailyLoggedMacros(logs: readonly MealLogRecord[]): {
   sodiumMid: number;
   loggedSlots: Set<MealSlot>;
 } {
+  let kcalLow = 0;
+  let kcalHigh = 0;
   let kcalMid = 0;
   let proteinMid = 0;
   let carbsMid = 0;
@@ -124,6 +128,8 @@ export function sumDailyLoggedMacros(logs: readonly MealLogRecord[]): {
   for (const log of logs) {
     loggedSlots.add(log.meal_slot);
     for (const item of log.items) {
+      kcalLow += item.kcal_range[0];
+      kcalHigh += item.kcal_range[1];
       kcalMid += rangeMid(item.kcal_range);
       proteinMid += rangeMid(item.protein_range);
       carbsMid += rangeMid(item.carbs_range);
@@ -133,6 +139,8 @@ export function sumDailyLoggedMacros(logs: readonly MealLogRecord[]): {
   }
 
   return {
+    kcalLow: Math.round(kcalLow),
+    kcalHigh: Math.round(kcalHigh),
     kcalMid: Math.round(kcalMid),
     proteinMid: Math.round(proteinMid),
     carbsMid: Math.round(carbsMid),

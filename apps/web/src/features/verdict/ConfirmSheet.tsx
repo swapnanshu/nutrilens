@@ -15,7 +15,11 @@ import {
   TrashIcon,
 } from '../../components/Icons.js';
 import { SlidingGlassTrack } from '../../components/SlidingGlassTrack.js';
-import { MEAL_SLOT_LABELS } from '../../lib/date.js';
+import {
+  formatDateStepperLabel,
+  isPastDateIso,
+  MEAL_SLOT_LABELS,
+} from '../../lib/date.js';
 import type { ConfirmDraftItem } from '../recipes/recipeHelpers.js';
 import type { VisionBackend } from '../vision-t2/deviceCapabilities.js';
 import type { VisionCandidateChip } from '../vision-t2/siglipRanking.js';
@@ -40,6 +44,8 @@ export interface ConfirmPlateVisionSession {
 
 export interface ConfirmSheetProps {
   mealSlot: MealSlot;
+  selectedDateIso?: string;
+  todayIso?: string;
   items: readonly ConfirmDraftItem[];
   vessel: VesselCalibration;
   visionSession?: ConfirmPlateVisionSession | null;
@@ -74,6 +80,8 @@ const TOPPING_TSP_OPTIONS = [
 
 export function ConfirmSheet({
   mealSlot,
+  selectedDateIso,
+  todayIso,
   items,
   vessel,
   visionSession,
@@ -96,6 +104,11 @@ export function ConfirmSheet({
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [editingQtyId, setEditingQtyId] = useState<string | null>(null);
   const [editingQtyText, setEditingQtyText] = useState('');
+
+  const isPastDate =
+    selectedDateIso && todayIso ? isPastDateIso(selectedDateIso, todayIso) : false;
+  const dateLabel =
+    selectedDateIso && todayIso ? formatDateStepperLabel(selectedDateIso, todayIso) : 'Today';
 
   async function handleSave() {
     const trimmed = comboName.trim();
@@ -132,6 +145,9 @@ export function ConfirmSheet({
             <h1 className="nl-heading">Confirm Plate</h1>
             <div className="hit-meta-row">
               <span className="nl-pill">{MEAL_SLOT_LABELS[mealSlot]} · Adaptive portions</span>
+              {isPastDate ? (
+                <span className="nl-pill nl-pill-saffron tnum">Backfilling {dateLabel}</span>
+              ) : null}
               {visionSession?.cloudRefining ? (
                 <span className="nl-pill nl-pill-saffron" aria-live="polite">
                   {visionSession.cloudSlowHint

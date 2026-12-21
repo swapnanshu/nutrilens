@@ -229,6 +229,187 @@
   border-left: 1px solid var(--glass-border);
 }
 
+/* Compact Date Stepper Pill & Back-to-Today Chip */
+.date-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.date-stepper-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+}
+
+.date-stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.date-stepper-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.date-stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.date-stepper-label-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 96px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  transition: background-color 140ms ease;
+}
+
+.date-stepper-label-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.date-stepper-cal-icon {
+  color: var(--signal-emerald-text);
+  flex-shrink: 0;
+}
+
+.back-to-today-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--thumb-emerald-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--thumb-emerald-border);
+  color: var(--signal-emerald-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Date Calendar Jump Sheet */
+.cal-month-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cal-month-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cal-month-header .nl-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.cal-weekday {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 4px 0;
+}
+
+.cal-day-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  border-radius: var(--radius-row);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cal-day-btn:hover:not(:disabled) {
+  background: var(--glass-bg);
+}
+
+.cal-day-outside {
+  color: var(--text-secondary);
+  opacity: 0.55;
+}
+
+.cal-day-today {
+  border-color: var(--thumb-emerald-border);
+}
+
+.cal-day-selected {
+  background: var(--thumb-emerald-bg);
+  border-color: var(--thumb-emerald-border);
+  color: var(--signal-emerald-text);
+}
+
+.cal-day-btn:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.cal-logged-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--signal-emerald);
+}
+
+.cal-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-card);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.cal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Modal / Bottom Sheet */
 .sheet-backdrop {
   position: fixed;
@@ -534,6 +715,10 @@
   border: 1px solid var(--glass-border);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
   z-index: 45;
+}
+
+.sticky-action-dock-single {
+  grid-template-columns: 1fr;
 }
 
 .verdict-headline {
