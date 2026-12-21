@@ -711,6 +711,32 @@
   transform: scale(0.98);
 }
 
+/* Verdict Confidence Pill & 1-Tap Legend Popover */
+.confidence-pill-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 12px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.confidence-legend {
+  background: var(--glass-bg-hud);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-border);
+}
+
+.confidence-band-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 /* Confirm Sheet & Verdict Screen */
 .stepper-group {
   display: inline-flex;

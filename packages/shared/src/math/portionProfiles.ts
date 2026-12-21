@@ -4,6 +4,7 @@ import {
   type FoodRecord,
   type VesselCalibration,
 } from '../contracts/catalog.js';
+import { resolveCookingYieldProfile } from './cookingYield.js';
 import { resolveGramsPerUnit } from './nutrition.js';
 
 export type FoodArchetype =
@@ -538,6 +539,7 @@ export function resolveFoodPortionProfile(
 
   // 15. Raw Ingredients Fallback (IFCT / USDA raw)
   if (food.state === 'raw') {
+    const cookable = resolveCookingYieldProfile(food).supportsCookedToggle;
     return {
       archetype: 'raw_ingredient',
       defaultUnit: 'g',
@@ -547,9 +549,9 @@ export function resolveFoodPortionProfile(
         { unit: 'tbsp', label: 'Tbsp', gramsPerUnit: 15, step: 0.5, min: 0.5, max: 20 },
         { unit: 'katori', label: 'Katori', gramsPerUnit: katoriG, step: 0.5, min: 0.5, max: 10 },
       ],
-      fatMode: 'none',
-      defaultOilLevel: 'normal',
-      defaultOilTspOverride: 0,
+      fatMode: cookable ? 'cooking_oil' : 'none',
+      defaultOilLevel: 'none',
+      defaultOilTspOverride: cookable ? undefined : 0,
     };
   }
 

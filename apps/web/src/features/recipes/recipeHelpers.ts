@@ -1,5 +1,6 @@
 import {
   DEFAULT_VESSEL_CALIBRATION,
+  resolveCookingYieldProfile,
   resolveFoodPortionProfile,
   type Confidence,
   type DietTag,
@@ -9,6 +10,7 @@ import {
   type MealLogItem,
   type MealLogRecord,
   type OilLevel,
+  type PreparationBasis,
   type VesselCalibration,
 } from '@nutrilens/shared';
 import type { NutriLensDB } from '../../db/schema.js';
@@ -21,6 +23,8 @@ export interface ConfirmDraftItem {
   oil_level: OilLevel;
   oil_tsp_override?: number;
   custom_grams_per_unit?: number;
+  /** Applicable to cookable state:'raw' foods (§3.3b). */
+  preparation_basis?: PreparationBasis;
   from_house_recipe?: string;
   is_restaurant_guess?: boolean;
   cloud_confidence?: Confidence;
@@ -151,17 +155,20 @@ export function createDraftItemFromFood(
   vessel: VesselCalibration = DEFAULT_VESSEL_CALIBRATION,
 ): ConfirmDraftItem {
   const profile = resolveFoodPortionProfile(food, vessel);
+  const yieldProfile = resolveCookingYieldProfile(food);
   const defaultOpt = profile.unitOptions.find((o) => o.unit === profile.defaultUnit);
   const isWeightUnit = profile.defaultUnit === 'g' || profile.defaultUnit === 'ml';
+  const isCookableRaw = food.state === 'raw' && yieldProfile.supportsCookedToggle;
 
   return {
     draft_id: `${food.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     food,
     unit: profile.defaultUnit,
     qty: profile.defaultQty,
-    oil_level: profile.defaultOilLevel,
-    oil_tsp_override: profile.defaultOilTspOverride,
+    oil_level: isCookableRaw ? 'none' : profile.defaultOilLevel,
+    oil_tsp_override: isCookableRaw ? undefined : profile.defaultOilTspOverride,
     custom_grams_per_unit: isWeightUnit ? undefined : defaultOpt?.gramsPerUnit,
+    preparation_basis: isCookableRaw ? 'weighed_raw' : undefined,
   };
 }
 

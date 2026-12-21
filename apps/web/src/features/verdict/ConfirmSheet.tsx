@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import {
+  resolveCookingYieldProfile,
   resolveFoodPortionProfile,
   resolveGramsPerUnit,
   type HouseholdUnit,
   type MealSlot,
   type OilLevel,
+  type PreparationBasis,
   type VesselCalibration,
 } from '@nutrilens/shared';
 import {
@@ -65,6 +67,7 @@ export interface ConfirmSheetProps {
   onUpdateQty: (draftId: string, nextQty: number) => void;
   onUpdateOil: (draftId: string, nextOil: OilLevel) => void;
   onUpdateOilTspOverride: (draftId: string, nextTsp: number) => void;
+  onUpdatePreparationBasis?: (draftId: string, nextBasis: PreparationBasis) => void;
   onRemoveItem: (draftId: string) => void;
   onAddMore: () => void;
   onSaveCombo: (name: string) => Promise<void>;
@@ -93,6 +96,11 @@ const MEAL_SLOT_OPTIONS: readonly { value: MealSlot; label: string }[] = [
   { value: 'dinner', label: 'Dinner' },
 ];
 
+const PREPARATION_BASIS_OPTIONS: readonly { value: PreparationBasis; label: string }[] = [
+  { value: 'weighed_raw', label: 'Weighed Raw' },
+  { value: 'weighed_cooked', label: 'Weighed Cooked' },
+];
+
 export function ConfirmSheet({
   mealSlot,
   selectedDateIso,
@@ -114,6 +122,7 @@ export function ConfirmSheet({
   onUpdateQty,
   onUpdateOil,
   onUpdateOilTspOverride,
+  onUpdatePreparationBasis,
   onRemoveItem,
   onAddMore,
   onSaveCombo,
@@ -355,6 +364,10 @@ export function ConfirmSheet({
           }
 
           const profile = resolveFoodPortionProfile(item.food, vessel);
+          const yieldProfile = resolveCookingYieldProfile(item.food);
+          const activeBasis: PreparationBasis = item.preparation_basis ?? 'weighed_raw';
+          const isCookedConversionActive =
+            yieldProfile.supportsCookedToggle && activeBasis === 'weighed_cooked';
           const activeOpt = profile.unitOptions.find((o) => o.unit === item.unit);
           const unitOptions = activeOpt
             ? profile.unitOptions
@@ -382,6 +395,9 @@ export function ConfirmSheet({
             ),
           );
           const totalGrams = Math.round(gramsPerUnit * item.qty);
+          const rawEquivGrams = isCookedConversionActive
+            ? Math.round(totalGrams / yieldProfile.yieldFactor)
+            : totalGrams;
           const isWeightUnit = item.unit === 'g' || item.unit === 'ml';
           const isLiquid = unitOptions.some((o) => o.unit === 'ml');
           const stepDelta = selectedOpt?.step ?? (isWeightUnit ? 10 : 0.5);
@@ -413,6 +429,11 @@ export function ConfirmSheet({
                             isLiquid ? 'ml' : 'g'
                           }/${displayUnitLabel.toLowerCase()})`}
                     </span>
+                    {isCookedConversionActive ? (
+                      <span className="nl-pill nl-pill-saffron tnum">
+                        {yieldProfile.shortNote} (~{rawEquivGrams} g raw)
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <button
@@ -424,6 +445,19 @@ export function ConfirmSheet({
                   <TrashIcon />
                 </button>
               </div>
+
+              {yieldProfile.supportsCookedToggle ? (
+                <div className="field-group">
+                  <span className="field-label">Weighing State (Raw Entry)</span>
+                  <SlidingGlassTrack
+                    ariaLabel={`Weighing state for ${item.food.name_en}`}
+                    options={PREPARATION_BASIS_OPTIONS}
+                    value={activeBasis}
+                    onChange={(nextBasis) => onUpdatePreparationBasis?.(item.draft_id, nextBasis)}
+                    variant="emerald"
+                  />
+                </div>
+              ) : null}
 
               {unitOptions.length >= 2 ? (
                 <div className="field-group">
@@ -502,7 +536,7 @@ export function ConfirmSheet({
                 </div>
               </div>
 
-              {profile.fatMode === 'cooking_oil' ? (
+              {yieldProfile.supportsCookedToggle || profile.fatMode === 'cooking_oil' ? (
                 <div className="field-group">
                   <span className="field-label">Cooking Oil / Ghee</span>
                   <SlidingGlassTrack

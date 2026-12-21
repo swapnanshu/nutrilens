@@ -9,6 +9,7 @@ import {
   type MealLogRecord,
   type MealSlot,
   type OilLevel,
+  type PreparationBasis,
   type ProfileRecord,
 } from '@nutrilens/shared';
 import type { DockTab } from './components/BottomDock.js';
@@ -746,6 +747,15 @@ export function App() {
                 item.draft_id === draftId
                   ? { ...item, oil_level: 'normal', oil_tsp_override: nextTsp }
                   : item,
+              ),
+            );
+          }}
+          onUpdatePreparationBasis={(draftId, nextBasis: PreparationBasis) => {
+            plateUserEditedRef.current = true;
+            setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
+            setDraftItems((prev) =>
+              prev.map((item) =>
+                item.draft_id === draftId ? { ...item, preparation_basis: nextBasis } : item,
               ),
             );
           }}

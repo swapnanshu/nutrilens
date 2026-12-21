@@ -193,6 +193,28 @@ Standard vegetable oil / ghee energy density: **`1 tsp (5 ml) = 4.5 g fat = 40.5
 
 **Dynamic Unit Resolution:** Each food is deterministically classified into a household archetype (`slice`, `roti`, `cup`, `glass`, `katori`, `ladle`, `plate`, `piece`, `tsp`, `tbsp`, `serving`, `g`, `ml`) with 2–4 valid unit options and weight-preserving unit conversion.
 
+### 3.3b Raw-to-Cooked Cooking Yield & Heat Retention Conversion
+When a user logs a cookable `state: 'raw'` food (e.g., IFCT 2017 raw dal, grains, oats, meat, fish, leafy greens, or sabzi where no cooked catalog entry exists), `ConfirmSheet` exposes a deterministic `preparation_basis: 'weighed_raw' | 'weighed_cooked'` selector (hidden for items normally eaten raw such as fruits, nuts, milk, curd, and salad vegetables where `Y = 1.0`):
+
+1. **`weighed_raw` (default when weighing dry/raw before cooking):** `raw_equiv_g = entered_grams` (`Y = 1.0`), raw `nutrients_per_100g` applied directly, cooking oil selector (`None | Light | Med | Heavy`) enabled, no extra variance penalty.
+2. **`weighed_cooked` (measuring already-cooked food on the plate):** Converts plate weight back to raw equivalent mass via deterministic category cooking yield factor **`Y = cooked_g / raw_g`** (USDA Table of Cooking Yields & Retention Factors / ICMR-NIN hydration ratios):
+   - **`raw_equiv_g = cooked_plate_g / Y`**
+   - Macros, fibre, sodium, iron, calcium, and B12 scale from `raw_equiv_g` (mass-conserved during cooking; never zero-fill `null`).
+   - Heat-sensitive **Vitamin C (`vit_c_mg`)** and **Folate (`folate_ug`)** apply a conservative **`× 0.75`** cooking retention factor when non-`null`.
+   - User-selected cooking oil delta (`§3.3`) adds on top of the converted base.
+   - Item variance widens by **`+0.05`** (clamped `≤ 0.40`) to reflect kitchen hydration/moisture-loss variance, and Verdict provenance displays **`Raw → Cooked Est. · <Source>`**.
+
+| Cookable Raw Category | Yield Factor (`Y`) | Physical Basis |
+|---|---:|---|
+| `raw_rice_grains` *(rice, millets, quinoa, dalia, pasta)* | `2.8` | Water absorption (~36% raw kcal per 100 g cooked) |
+| `raw_oats_porridge` *(rolled / steel-cut oats)* | `3.5` | High water absorption (~29% raw kcal per 100 g cooked) |
+| `raw_pulses_dal` *(dry dals, rajma, chole, lobia)* | `2.6` | Boiled/pressure-cooked hydration (~38% raw kcal per 100 g cooked) |
+| `raw_meat_poultry_fish` *(chicken, mutton, fish, prawns)* | `0.75` | ~25% moisture loss (~1.33× nutrient density cooked) |
+| `raw_leafy_greens` *(palak, methi, amaranth, bathua)* | `0.70` | ~30% wilting moisture loss (~1.43× nutrient density cooked) |
+| `raw_vegetables_sabzi` *(bhindi, gobhi, aloo, baingan, beans)* | `0.85` | ~15% sauté moisture loss |
+| `raw_paneer_tofu_egg` *(paneer, tofu, egg)* | `0.92` | Minimal moisture loss |
+| `raw_eaten_raw` *(fruits, nuts, curd, milk, salad veg)* | `1.0` | Toggle hidden; eaten raw without conversion |
+
 ### 3.4 Multi-Item Uncertainty Range Aggregation Formula
 - **Confidence Base Variance (`v_i`):**
   - `high` (barcode / verified label / weighed House Recipe): `0.05 – 0.10` (default `0.08`)

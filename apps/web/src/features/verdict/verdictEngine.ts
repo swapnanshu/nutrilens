@@ -2,6 +2,7 @@ import {
   calculateMealNutrition,
   computeMealSlotBudget,
   computeProfileGuidance,
+  DEFAULT_CONFIDENCE_VARIANCE,
   suggestPortionReduction,
   type Confidence,
   type FoodRecord,
@@ -33,6 +34,14 @@ export interface VerdictResult {
   reduction: PortionReductionSuggestion | null;
   confidence: Confidence;
   sourceLabel: string;
+  /** Deduplicated provenance sources across all dishes in this meal. */
+  sourcesUsed: string[];
+  /** Effective rounded +/- percentage margin for this meal estimate. */
+  estMarginPct: number;
+  /** True when at least one cookable raw item was converted from cooked plate weight (§3.3b). */
+  hasRawToCookedConversion: boolean;
+  /** Formatted Verdict Confidence Pill label, e.g. "Est. ±20% · INDB 2024" or "Raw → Cooked Est. · IFCT 2017". */
+  confidencePillLabel: string;
   hasPackagedItem: boolean;
   headline: string;
   qualitative: QualitativePlateSummary;
@@ -150,15 +159,31 @@ export function sumDailyLoggedMacros(logs: readonly MealLogRecord[]): {
   };
 }
 
+function labelForFoodSource(item: ConfirmDraftItem): string {
+  if (item.from_house_recipe) return 'House Recipe';
+  if (item.cloud_confidence === 'low' || item.is_restaurant_guess) return 'Photo Estimate';
+  if (item.food.source === 'off' || item.food.source === 'user_label') return 'Package Label';
+  if (item.food.source === 'ifct') return 'IFCT 2017';
+  if (item.food.source === 'usda') return 'USDA FDC';
+  return 'INDB 2024';
+}
+
 function inferConfidenceAndSource(draftItems: readonly ConfirmDraftItem[]): {
   confidence: Confidence;
   sourceLabel: string;
+  sourcesUsed: string[];
   hasPackagedItem: boolean;
 } {
   if (draftItems.length === 0) {
-    return { confidence: 'medium', sourceLabel: 'INDB 2024', hasPackagedItem: false };
+    return {
+      confidence: 'medium',
+      sourceLabel: 'INDB 2024',
+      sourcesUsed: ['INDB 2024'],
+      hasPackagedItem: false,
+    };
   }
 
+  const sourcesUsed = Array.from(new Set(draftItems.map(labelForFoodSource)));
   const hasPackagedItem = draftItems.some(
     (d) => d.food.source === 'off' || d.food.source === 'user_label',
   );
@@ -168,10 +193,10 @@ function inferConfidenceAndSource(draftItems: readonly ConfirmDraftItem[]): {
   const allHouseRecipe = draftItems.every((d) => Boolean(d.from_house_recipe));
 
   if (allPackaged) {
-    return { confidence: 'high', sourceLabel: 'Package Label', hasPackagedItem: true };
+    return { confidence: 'high', sourceLabel: 'Package Label', sourcesUsed, hasPackagedItem: true };
   }
   if (allHouseRecipe) {
-    return { confidence: 'medium', sourceLabel: 'House Recipe', hasPackagedItem };
+    return { confidence: 'medium', sourceLabel: 'House Recipe', sourcesUsed, hasPackagedItem };
   }
 
   const firstSource = draftItems[0]?.food.source;
@@ -195,7 +220,7 @@ function inferConfidenceAndSource(draftItems: readonly ConfirmDraftItem[]): {
       : maxVar <= 0.25
         ? 'medium'
         : 'low';
-  return { confidence, sourceLabel, hasPackagedItem };
+  return { confidence, sourceLabel, sourcesUsed, hasPackagedItem };
 }
 
 export function buildPreMealVerdict(params: {
@@ -219,6 +244,7 @@ export function buildPreMealVerdict(params: {
       oil_level: item.oil_level,
       oil_tsp_override: item.oil_tsp_override,
       custom_grams_per_unit: item.custom_grams_per_unit,
+      preparation_basis: item.preparation_basis,
       is_restaurant_guess: item.is_restaurant_guess,
       confidence_override: item.is_restaurant_guess ? 'low' : item.cloud_confidence,
     })),
@@ -227,7 +253,32 @@ export function buildPreMealVerdict(params: {
 
   const dailyTotals = sumDailyLoggedMacros(effectivePriorLogs);
   const unloggedSlots = ALL_MEAL_SLOTS.filter((slot) => !dailyTotals.loggedSlots.has(slot));
-  const { confidence, sourceLabel, hasPackagedItem } = inferConfidenceAndSource(draftItems);
+  const { confidence: baseConfidence, sourceLabel, sourcesUsed, hasPackagedItem } =
+    inferConfidenceAndSource(draftItems);
+  const hasRawToCookedConversion = meal.items.some((item) => item.yield_factor !== 1.0);
+  const maxEffectiveVar =
+    meal.items.length > 0
+      ? Math.max(...meal.items.map((item) => item.variance_pct))
+      : DEFAULT_CONFIDENCE_VARIANCE[baseConfidence];
+  const confidence: Confidence =
+    baseConfidence === 'low' || maxEffectiveVar > 0.25
+      ? 'low'
+      : baseConfidence === 'high' && maxEffectiveVar <= 0.12
+        ? 'high'
+        : 'medium';
+  const estMarginPct =
+    meal.kcal_mid > 0
+      ? Math.max(
+          5,
+          Math.min(
+            40,
+            Math.round(((meal.kcal_range[1] - meal.kcal_range[0]) / (2 * meal.kcal_mid)) * 100),
+          ),
+        )
+      : Math.round(DEFAULT_CONFIDENCE_VARIANCE[confidence] * 100);
+  const confidencePillLabel = hasRawToCookedConversion
+    ? `Raw → Cooked Est. · ${sourceLabel}`
+    : `Est. ±${estMarginPct}% · ${sourceLabel}`;
   const qualitative = buildQualitativePlateSummary(draftItems);
 
   let slotBudget: MealSlotBudget | null = null;
@@ -272,6 +323,10 @@ export function buildPreMealVerdict(params: {
     reduction,
     confidence,
     sourceLabel,
+    sourcesUsed,
+    estMarginPct,
+    hasRawToCookedConversion,
+    confidencePillLabel,
     hasPackagedItem,
     headline,
     qualitative,

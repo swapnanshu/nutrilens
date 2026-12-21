@@ -9,6 +9,13 @@ import {
   type OptionalMicronutrientKey,
   type VesselCalibration,
 } from '../contracts/catalog.js';
+import {
+  COOKED_YIELD_VARIANCE_DELTA,
+  HEAT_SENSITIVE_RETENTION_FACTOR,
+  MAX_COOKED_YIELD_VARIANCE_PCT,
+  resolveCookingYieldProfile,
+  type PreparationBasis,
+} from './cookingYield.js';
 
 export const OIL_FAT_G_PER_TSP = 4.5;
 export const OIL_KCAL_PER_TSP = 40.5;
@@ -33,6 +40,8 @@ export interface MealItemInput {
   is_restaurant_guess?: boolean;
   confidence_override?: Confidence;
   variance_override?: number;
+  /** Applicable to cookable state:'raw' items (contracts.md §3.3b). Defaults to 'weighed_raw'. */
+  preparation_basis?: PreparationBasis;
 }
 
 export interface ComputedItemNutrition {
@@ -42,6 +51,11 @@ export interface ComputedItemNutrition {
   unit: HouseholdUnit;
   qty: number;
   grams: number;
+  /** Raw-equivalent mass used to scale nutrients_per_100g (equals grams unless weighed_cooked yield applies). */
+  raw_equiv_grams: number;
+  /** Applied cooking yield factor Y = cooked_g / raw_g (1.0 unless weighed_cooked yield applies). */
+  yield_factor: number;
+  preparation_basis?: PreparationBasis;
   grams_per_unit: number;
   variance_pct: number;
   oil_delta_tsp: number;
@@ -217,7 +231,16 @@ export function calculateItemNutrition(
   const { food, unit, qty } = input;
   const gramsPerUnit = resolveGramsPerUnit(food, unit, vessel, input.custom_grams_per_unit);
   const grams = Math.max(0, gramsPerUnit * qty);
-  const scale = grams / 100;
+
+  // §3.3b Raw-to-Cooked Cooking Yield & Heat Retention Conversion
+  const yieldProfile = resolveCookingYieldProfile(food);
+  const applyCookedYield =
+    food.state === 'raw' &&
+    input.preparation_basis === 'weighed_cooked' &&
+    yieldProfile.supportsCookedToggle;
+  const yieldFactor = applyCookedYield ? yieldProfile.yieldFactor : 1.0;
+  const rawEquivGrams = applyCookedYield ? grams / yieldFactor : grams;
+  const scale = rawEquivGrams / 100;
 
   const baseKcal = food.nutrients_per_100g.kcal * scale;
   const proteinG = food.nutrients_per_100g.protein_g * scale;
@@ -226,11 +249,25 @@ export function calculateItemNutrition(
 
   // Apply oil delta cleanly:
   // - Explicit oil_tsp_override (e.g., Added Ghee/Butter 0/0.5/1/2 tsp) is a total dish-level tsp amount.
-  // - Cooking oil levels ('none' | 'light' | 'normal' | 'rich') scale by household serving count
-  //   (or normalized serving fraction when logged in 'g'/'ml' so switching katori <-> g stays consistent).
+  // - Cooked recipes already include baseline oil ('none' = -1.5, 'light' = -1.0, 'normal' = 0, 'rich' = +1.5/+2.0).
+  // - Raw ingredients contain 0 tsp added cooking oil in their raw table ('none' = 0, 'light' = +0.5, 'normal' = +1.0, 'rich' = +2.0).
   let totalOilDeltaTsp = 0;
   if (input.oil_tsp_override !== undefined) {
     totalOilDeltaTsp = input.oil_tsp_override - (input.base_oil_tsp ?? 0);
+  } else if (food.state === 'raw' && input.oil_level !== undefined) {
+    const rawOilPerServing =
+      input.oil_level === 'none'
+        ? 0
+        : input.oil_level === 'light'
+          ? 0.5
+          : input.oil_level === 'normal'
+            ? 1.0
+            : 2.0;
+    const servingCount =
+      unit === 'g' || unit === 'ml'
+        ? grams / Math.max(30, food.grams_per_unit > 5 ? food.grams_per_unit : 100)
+        : qty;
+    totalOilDeltaTsp = rawOilPerServing * servingCount;
   } else if (food.state === 'cooked' || input.oil_level !== undefined) {
     const oilDeltaPerServing = computeOilDeltaTspPerServing({
       oil_level: input.oil_level,
@@ -249,19 +286,33 @@ export function calculateItemNutrition(
   const rawKcal = baseKcal + totalOilDeltaTsp * OIL_KCAL_PER_TSP;
   const kcal = totalOilDeltaTsp < 0 ? Math.max(macroFloorKcal, rawKcal) : Math.max(0, rawKcal);
 
-  const variancePct =
+  const baseVariancePct =
     input.variance_override ??
     (input.confidence_override
       ? DEFAULT_CONFIDENCE_VARIANCE[input.confidence_override]
       : input.is_restaurant_guess
         ? Math.max(food.variance_pct, DEFAULT_CONFIDENCE_VARIANCE.low)
         : food.variance_pct);
+  const variancePct = applyCookedYield
+    ? Math.min(
+        MAX_COOKED_YIELD_VARIANCE_PCT,
+        Math.round((baseVariancePct + COOKED_YIELD_VARIANCE_DELTA) * 1000) / 1000,
+      )
+    : baseVariancePct;
 
   const optionalValues = {} as Record<OptionalMicronutrientKey, number | null>;
   for (const key of OPTIONAL_MICRONUTRIENT_KEYS) {
     const per100 = food.nutrients_per_100g[key];
     // Strict zero-fill prohibition: null remains null.
-    optionalValues[key] = per100 === null ? null : per100 * scale;
+    if (per100 === null) {
+      optionalValues[key] = null;
+    } else {
+      const heatRetention =
+        applyCookedYield && (key === 'vit_c_mg' || key === 'folate_ug')
+          ? HEAT_SENSITIVE_RETENTION_FACTOR
+          : 1.0;
+      optionalValues[key] = per100 * scale * heatRetention;
+    }
   }
 
   return {
@@ -271,6 +322,9 @@ export function calculateItemNutrition(
     unit,
     qty,
     grams,
+    raw_equiv_grams: rawEquivGrams,
+    yield_factor: yieldFactor,
+    preparation_basis: food.state === 'raw' ? (input.preparation_basis ?? 'weighed_raw') : undefined,
     grams_per_unit: gramsPerUnit,
     variance_pct: variancePct,
     oil_delta_tsp: totalOilDeltaTsp,

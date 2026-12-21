@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { MealSlot, OptionalMicronutrientKey, ProfileRecord } from '@nutrilens/shared';
-import { ArrowLeftIcon, ChevronDownIcon, ClockIcon } from '../../components/Icons.js';
+import { ArrowLeftIcon, ChevronDownIcon, ClockIcon, CloseIcon, InfoIcon } from '../../components/Icons.js';
 import { ProgressMeter } from '../../components/ProgressMeter.js';
 import {
   formatBackfillCtaLabel,
@@ -9,6 +9,7 @@ import {
   isPastDateIso,
   MEAL_SLOT_LABELS,
 } from '../../lib/date.js';
+import { useEscapeKey } from '../../lib/useEscapeKey.js';
 import type { VerdictResult } from './verdictEngine.js';
 
 export interface VerdictScreenProps {
@@ -137,7 +138,10 @@ export function VerdictScreen({
   onLogMeal,
 }: VerdictScreenProps) {
   const [microsOpen, setMicrosOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
   const [logging, setLogging] = useState(false);
+
+  useEscapeKey(legendOpen, () => setLegendOpen(false));
 
   const isPastDate =
     selectedDateIso && todayIso ? isPastDateIso(selectedDateIso, todayIso) : false;
@@ -159,13 +163,6 @@ export function VerdictScreen({
       : verdict.confidence === 'low'
         ? 'nl-pill nl-pill-coral'
         : 'nl-pill nl-pill-saffron';
-
-  const confidenceText =
-    verdict.confidence === 'high'
-      ? 'High'
-      : verdict.confidence === 'low'
-        ? 'Low'
-        : 'Medium';
 
   const proteinMid = (verdict.meal.protein_range[0] + verdict.meal.protein_range[1]) / 2;
   const carbsMid = (verdict.meal.carbs_range[0] + verdict.meal.carbs_range[1]) / 2;
@@ -206,10 +203,59 @@ export function VerdictScreen({
           <ChevronDownIcon />
         </button>
 
-        <span className={confidenceClass}>
-          {confidenceText} · {verdict.sourceLabel}
-        </span>
+        <button
+          type="button"
+          className={`${confidenceClass} confidence-pill-btn tnum`}
+          aria-expanded={legendOpen}
+          aria-controls="verdict-confidence-legend"
+          aria-label={`${verdict.confidencePillLabel}. Tap to view estimate accuracy legend`}
+          onClick={() => setLegendOpen((v) => !v)}
+        >
+          <span>{verdict.confidencePillLabel}</span>
+          <InfoIcon />
+        </button>
       </header>
+
+      {legendOpen ? (
+        <section
+          id="verdict-confidence-legend"
+          className="nl-card confidence-legend stack-sm"
+          aria-label="Estimate accuracy legend"
+          aria-live="polite"
+        >
+          <div className="row-between">
+            <span className="hit-title">Estimate accuracy — not a health or safety score</span>
+            <button
+              type="button"
+              className="nl-icon-btn"
+              aria-label="Close accuracy legend"
+              onClick={() => setLegendOpen(false)}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+          <div className="stack-xs">
+            <div className="confidence-band-row">
+              <span className="nl-pill nl-pill-emerald tnum">High ±5–10%</span>
+              <span className="field-note">Barcode label, nutrition table, or weighed recipe</span>
+            </div>
+            <div className="confidence-band-row">
+              <span className="nl-pill nl-pill-saffron tnum">Medium ±15–25%</span>
+              <span className="field-note">INDB/IFCT dish + calibrated portion &amp; oil</span>
+            </div>
+            <div className="confidence-band-row">
+              <span className="nl-pill nl-pill-coral tnum">Low ±25–40%</span>
+              <span className="field-note">Restaurant/street meal or unconfirmed photo</span>
+            </div>
+          </div>
+          <p className="field-note">
+            Sources in this meal: {verdict.sourcesUsed.join(', ')}
+            {verdict.hasRawToCookedConversion
+              ? ' · Raw → Cooked yield applied (÷Y, ×0.75 Vit C & Folate, +5% margin).'
+              : '.'}
+          </p>
+        </section>
+      ) : null}
 
       {/* Mode 5: Youth (under_18) — Qualitative Plate Balance ONLY, zero kcal digits */}
       {isYouth ? (
