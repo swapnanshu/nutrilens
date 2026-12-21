@@ -124,6 +124,14 @@ flowchart TD
 1. Tap **Freshness** drawer (or trigger from raw-produce/packaged scan).
 2. Choose **Check Package Date** (OCR or date picker), **Leftover Timers** (active countdown list), **Produce Sensory Guide**, or **Experimental Visual Defect Hint** (raw produce only).
 
+#### Flow D: Edit / Rectify a Logged Meal (Today or Past Dates)
+1. **1-Tap Entry:** From any logged meal row on `Today Home` (for Today or any past date selected via `‹ Today ›`), tap the meal row or its `44×44 px` Edit icon button.
+2. **Inline Rectification (Reuses Confirm Sheet in Edit Mode):** Opens `ConfirmSheet` pre-hydrated with the log's saved items (`qty`, `unit`, `oil_level`), current `meal_slot`, and `date_iso`:
+   - Reassign **Meal Slot** in 1 tap via a 4-stop sliding glass track (`Breakfast | Lunch | Snack | Dinner`).
+   - Reassign **Date** via a compact date pill opening `DateCalendarSheet` (future dates disabled) to fix meals logged on the wrong day.
+   - Adjust portion `qty`/`unit`, tweak `oil_level` / added fat, remove mistaken dishes, or tap **`+ Add item`** (opens `SearchSheet`) to append a missed dish.
+3. **Fast Save or Preview Verdict:** Tap **`Save Changes`** to overwrite the existing `MealLogRecord` in-place (preserving `id` & original `logged_at`, recomputing deterministic ranges, zero duplicate logs), or tap **`Preview Verdict`** to review the updated verdict (excluding the old version of `editingLogId` from daily totals so calories are never double-counted) before saving. Removing all items switches the primary action to **`Delete Meal`** so empty `0`-item logs cannot be saved.
+
 ---
 
 ## 4. Functional & Non-Functional Requirements
@@ -156,7 +164,7 @@ Every meal verdict **must** display four mandatory elements (adapted when Youth 
   - Default daily split: **Breakfast 25% | Lunch 35% | Snack 10% | Dinner 30%** (user-editable).
   - If an earlier meal runs over or under, the remaining daily budget redistributes across remaining unlogged slots with **±15% per-meal flexibility** so recommendations stay realistic rather than punitive.
   - Recommendations translate gram adjustments directly into household units (e.g., *"Reduce rice by ½ katori"* rather than *"Reduce by 78 g"*).
-- **Past-Day Backfill Logging (Single-Day Scope):** Users can step back day-by-day from `Today Home` (`‹ Today ›`, future dates disabled) to view, delete, or backfill forgotten meals for `Yesterday` or any earlier `date_iso` via Search, House Recipes, or Scan. Past-day entries persist strictly to `[profile_id, selectedDateIso]` without altering Today's remaining budget, suppress live leftover banners/prompts, and keep weekly/monthly trend charts out of v1.
+- **Past-Day Backfill & In-Place Meal Rectification (Single-Day Scope):** Users can step back day-by-day from `Today Home` (`‹ Today ›`, future dates disabled) to view, edit, delete, or backfill forgotten meals for `Yesterday` or any earlier `date_iso` via Search, House Recipes, or Scan. Editing any logged meal (Today or past) updates the existing `MealLogRecord` in-place (supporting dish add/remove, portion/unit/oil edits, and `meal_slot` or `date_iso` reassignment), recomputes deterministic ranges on-device without double-counting the prior entry during verdict preview, and keeps Today's remaining budget isolated when editing a past date. Weekly/monthly trend charts remain out of v1.
 
 ### 4.4 Scientifically Honest Freshness & Safety Suite
 NutriLens **never outputs "Safe to eat"** and **makes zero camera-based freshness claims on cooked dishes, gravies, dairy, meat, or fish** (pathogenic bacteria and heat-stable toxins are invisible to smartphone RGB cameras).

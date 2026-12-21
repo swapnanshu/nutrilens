@@ -213,7 +213,7 @@ export class NutriLensDB extends Dexie {
       foods: 'id, &barcode, state, source, *aliases, *cuisine_tags, *diet_tags',
       profiles: 'id, age_group, updated_at',
       house_recipes: 'id, kind, name, *diet_tags, usage_count, updated_at',
-      meal_logs: 'id, [profile_id+date_iso], profile_id, date_iso, logged_at', // Supports both Today & past-day backfill queries via [profile_id+date_iso] with zero schema change
+      meal_logs: 'id, [profile_id+date_iso], profile_id, date_iso, logged_at', // Supports Today, past-day backfill, and in-place edits via db.meal_logs.put() (preserving id & logged_at; re-indexes automatically on date_iso change) with zero schema change
       freshness_timers: 'id, status, expires_at, category',
       settings: 'key',
     });

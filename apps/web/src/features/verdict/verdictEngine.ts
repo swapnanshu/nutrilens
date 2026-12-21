@@ -203,8 +203,13 @@ export function buildPreMealVerdict(params: {
   draftItems: readonly ConfirmDraftItem[];
   todayLogs: readonly MealLogRecord[];
   mealSlot: MealSlot;
+  /** When previewing an in-place meal edit (Flow D), excludes this log id so it is never double-counted. */
+  excludeLogId?: string;
 }): VerdictResult {
-  const { profile, draftItems, todayLogs, mealSlot } = params;
+  const { profile, draftItems, todayLogs, mealSlot, excludeLogId } = params;
+  const effectivePriorLogs = excludeLogId
+    ? todayLogs.filter((log) => log.id !== excludeLogId)
+    : todayLogs;
   const guidance = computeProfileGuidance(profile);
   const meal = calculateMealNutrition(
     draftItems.map((item) => ({
@@ -220,7 +225,7 @@ export function buildPreMealVerdict(params: {
     profile.vessel_calibration,
   );
 
-  const dailyTotals = sumDailyLoggedMacros(todayLogs);
+  const dailyTotals = sumDailyLoggedMacros(effectivePriorLogs);
   const unloggedSlots = ALL_MEAL_SLOTS.filter((slot) => !dailyTotals.loggedSlots.has(slot));
   const { confidence, sourceLabel, hasPackagedItem } = inferConfidenceAndSource(draftItems);
   const qualitative = buildQualitativePlateSummary(draftItems);
@@ -284,18 +289,27 @@ export function createMealLogFromVerdict(params: {
   mealSlot: MealSlot;
   draftItems: readonly ConfirmDraftItem[];
   verdict: VerdictResult;
+  /** When updating an existing MealLogRecord in-place (Flow D), preserves its id and original logged_at. */
+  existingLog?: Pick<MealLogRecord, 'id' | 'logged_at'>;
 }): MealLogRecord {
-  const { profileId, dateIso, mealSlot, draftItems, verdict } = params;
+  const { profileId, dateIso, mealSlot, draftItems, verdict, existingLog } = params;
+
+  if (draftItems.length === 0) {
+    throw new Error('Cannot save an empty meal log with 0 items; delete the meal instead.');
+  }
 
   return {
-    id: `log:${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: existingLog?.id ?? `log:${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     profile_id: profileId,
     date_iso: dateIso,
     meal_slot: mealSlot,
-    logged_at: Date.now(),
+    logged_at: existingLog?.logged_at ?? Date.now(),
     confidence: verdict.confidence,
     items: verdict.meal.items.map((computed, idx) => {
       const draft = draftItems[idx];
+      if (draft?.preserved_log_item) {
+        return draft.preserved_log_item;
+      }
       const fibreVal = computed.optional_values.fibre_g;
       const sodiumVal = computed.optional_values.sodium_mg;
 

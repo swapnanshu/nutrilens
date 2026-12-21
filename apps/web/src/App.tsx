@@ -23,6 +23,7 @@ import { HouseRecipesModal } from './features/recipes/HouseRecipesModal.js';
 import {
   createDraftItemFromFood,
   expandHouseRecipeToDraftItems,
+  hydrateMealLogToDraftItems,
   saveDraftAsHouseRecipe,
   type ConfirmDraftItem,
 } from './features/recipes/recipeHelpers.js';
@@ -45,6 +46,7 @@ import {
   getTodayIso,
   guessCurrentMealSlot,
   isPastDateIso,
+  MEAL_SLOT_LABELS,
   stepDateIso,
 } from './lib/date.js';
 import { revokePreparedPlateImage, type PreparedPlateImage } from './lib/imagePrep.js';
@@ -75,6 +77,9 @@ export function App() {
 
   const [dayLogs, setDayLogs] = useState<MealLogRecord[]>([]);
   const [selectedDateIso, setSelectedDateIso] = useState<string>(() => getTodayIso());
+  const [editingLog, setEditingLog] = useState<MealLogRecord | null>(null);
+  const [editingDateIso, setEditingDateIso] = useState<string | null>(null);
+  const [editingTargetDayLogs, setEditingTargetDayLogs] = useState<MealLogRecord[] | null>(null);
   const [houseRecipes, setHouseRecipes] = useState<HouseRecipeRecord[]>([]);
   const [activeTimers, setActiveTimers] = useState<FreshnessTimerRecord[]>([]);
   const [launchToCamera, setLaunchToCamera] = useState(false);
@@ -114,6 +119,11 @@ export function App() {
       if (prev.route.name === 'settings' && next.route.name !== 'settings') {
         void refreshCloudAuth();
       }
+      if (next.route.name === 'home') {
+        setEditingLog(null);
+        setEditingDateIso(null);
+        setEditingTargetDayLogs(null);
+      }
     },
   });
 
@@ -126,7 +136,8 @@ export function App() {
 
   const todayIso = getTodayIso();
   const activeDateIso = clampToTodayIso(selectedDateIso, todayIso);
-  const isPastDate = isPastDateIso(activeDateIso, todayIso);
+  const effectiveLogDateIso =
+    editingLog && editingDateIso ? clampToTodayIso(editingDateIso, todayIso) : activeDateIso;
   const activeProfile = profilesState.activeProfile;
 
   useEffect(() => {
@@ -177,15 +188,53 @@ export function App() {
     void refreshHomeData();
   }, [refreshHomeData]);
 
+  useEffect(() => {
+    if (!activeProfile || !editingLog || effectiveLogDateIso === activeDateIso) {
+      setEditingTargetDayLogs(null);
+      return;
+    }
+    let cancelled = false;
+    void db.meal_logs
+      .where('[profile_id+date_iso]')
+      .equals([activeProfile.id, effectiveLogDateIso])
+      .toArray()
+      .then((logs) => {
+        if (!cancelled) setEditingTargetDayLogs(logs);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProfile, editingLog, effectiveLogDateIso, activeDateIso]);
+
   const verdict = useMemo(() => {
     if (!activeProfile || draftItems.length === 0) return null;
+    const priorLogs =
+      editingLog && effectiveLogDateIso !== activeDateIso
+        ? (editingTargetDayLogs ?? [])
+        : dayLogs;
     return buildPreMealVerdict({
       profile: activeProfile,
       draftItems,
-      todayLogs: dayLogs,
+      todayLogs: priorLogs,
       mealSlot: activeSlot,
+      excludeLogId: editingLog?.id,
     });
-  }, [activeProfile, draftItems, dayLogs, activeSlot]);
+  }, [
+    activeProfile,
+    draftItems,
+    dayLogs,
+    editingTargetDayLogs,
+    activeSlot,
+    editingLog,
+    effectiveLogDateIso,
+    activeDateIso,
+  ]);
+
+  const clearEditSession = useCallback(() => {
+    setEditingLog(null);
+    setEditingDateIso(null);
+    setEditingTargetDayLogs(null);
+  }, []);
 
   const clearPlateSession = useCallback(() => {
     activeCaptureSeqRef.current += 1;
@@ -460,25 +509,74 @@ export function App() {
     );
   }
 
+  async function handleStartEditLog(log: MealLogRecord) {
+    if (!activeProfile) return;
+    clearPlateSession();
+    const hydrated = await hydrateMealLogToDraftItems(db, log, activeProfile.vessel_calibration);
+    setEditingLog(log);
+    setEditingDateIso(log.date_iso);
+    setActiveSlot(log.meal_slot);
+    setDraftItems(hydrated);
+    setStatusNotice(null);
+    nav.navigatePush({ route: { name: 'confirm' }, overlay: 'none' });
+  }
+
+  async function handleDeleteEditingMeal() {
+    if (!editingLog) return;
+    await db.meal_logs.delete(editingLog.id);
+    setDraftItems([]);
+    clearPlateSession();
+    clearEditSession();
+    nav.navigateResetHome();
+    setStatusNotice(`Deleted ${MEAL_SLOT_LABELS[editingLog.meal_slot]} meal.`);
+    await refreshHomeData();
+  }
+
   async function handleLogMeal() {
-    if (!activeProfile || !verdict) return;
+    if (!activeProfile) return;
+    if (draftItems.length === 0) {
+      if (editingLog) {
+        await handleDeleteEditingMeal();
+      }
+      return;
+    }
+    if (!verdict) return;
+
+    const targetDateIso = effectiveLogDateIso;
+    const isTargetPast = isPastDateIso(targetDateIso, todayIso);
     const record = createMealLogFromVerdict({
       profileId: activeProfile.id,
-      dateIso: activeDateIso,
+      dateIso: targetDateIso,
       mealSlot: activeSlot,
       draftItems,
       verdict,
+      existingLog: editingLog
+        ? { id: editingLog.id, logged_at: editingLog.logged_at }
+        : undefined,
     });
     await db.meal_logs.put(record);
+    const wasEditing = Boolean(editingLog);
+    if (wasEditing && targetDateIso !== activeDateIso) {
+      setSelectedDateIso(targetDateIso);
+    }
     setDraftItems([]);
     clearPlateSession();
+    clearEditSession();
     nav.navigateResetHome();
-    const dateLabel = formatDateStepperLabel(activeDateIso, todayIso);
-    setStatusNotice(
-      isPastDate
-        ? `Logged to ${activeProfile.name}'s ${activeSlot} (${dateLabel}).`
-        : `Logged to ${activeProfile.name}'s ${activeSlot}.`,
-    );
+    const dateLabel = formatDateStepperLabel(targetDateIso, todayIso);
+    if (wasEditing) {
+      setStatusNotice(
+        isTargetPast
+          ? `Updated ${MEAL_SLOT_LABELS[activeSlot]} (${dateLabel}).`
+          : `Updated ${MEAL_SLOT_LABELS[activeSlot]}.`,
+      );
+    } else {
+      setStatusNotice(
+        isTargetPast
+          ? `Logged to ${activeProfile.name}'s ${activeSlot} (${dateLabel}).`
+          : `Logged to ${activeProfile.name}'s ${activeSlot}.`,
+      );
+    }
     await refreshHomeData();
   }
 
@@ -562,7 +660,7 @@ export function App() {
       ) : route.name === 'search' ? (
         <SearchSheet
           mealSlot={activeSlot}
-          selectedDateIso={activeDateIso}
+          selectedDateIso={effectiveLogDateIso}
           todayIso={todayIso}
           preferredCuisines={activeProfile.preferred_cuisines}
           vessel={activeProfile.vessel_calibration}
@@ -580,15 +678,21 @@ export function App() {
       ) : route.name === 'confirm' ? (
         <ConfirmSheet
           mealSlot={activeSlot}
-          selectedDateIso={activeDateIso}
+          selectedDateIso={effectiveLogDateIso}
           todayIso={todayIso}
+          editMode={Boolean(editingLog)}
+          profileId={activeProfile.id}
           items={draftItems}
           vessel={activeProfile.vessel_calibration}
-          visionSession={plateSession}
+          visionSession={editingLog ? null : plateSession}
           visionDownloading={vision.downloading}
           visionDownloadPct={vision.progressPct}
           onSelectVisionChip={(chip) => void applyVisionChipToDraft(chip)}
           onDownloadVision={() => void vision.downloadNow()}
+          onChangeMealSlot={(nextSlot) => setActiveSlot(nextSlot)}
+          onChangeDateIso={(nextDate) => setEditingDateIso(clampToTodayIso(nextDate, todayIso))}
+          onSaveChanges={handleLogMeal}
+          onDeleteMeal={handleDeleteEditingMeal}
           onUpdateUnit={(draftId, nextUnit: HouseholdUnit) => {
             plateUserEditedRef.current = true;
             setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
@@ -650,7 +754,9 @@ export function App() {
             setPlateSession((prev) => (prev ? { ...prev, userEdited: true } : null));
             setDraftItems((prev) => {
               const next = prev.filter((item) => item.draft_id !== draftId);
-              if (next.length === 0 && !plateSession) nav.navigateBack({ route: { name: 'home' } });
+              if (next.length === 0 && !plateSession && !editingLog) {
+                nav.navigateBack({ route: { name: 'home' } });
+              }
               return next;
             });
           }}
@@ -663,6 +769,7 @@ export function App() {
           onCancel={() => {
             setDraftItems([]);
             clearPlateSession();
+            clearEditSession();
             nav.navigateResetHome();
           }}
         />
@@ -670,8 +777,9 @@ export function App() {
         <VerdictScreen
           profile={activeProfile}
           mealSlot={activeSlot}
-          selectedDateIso={activeDateIso}
+          selectedDateIso={effectiveLogDateIso}
           todayIso={todayIso}
+          editMode={Boolean(editingLog)}
           verdict={verdict}
           onBack={() => nav.navigateBack({ route: { name: 'confirm' }, overlay: 'none' })}
           onOpenProfileSwitcher={() => nav.navigatePush({ overlay: 'switcher' })}
@@ -779,24 +887,28 @@ export function App() {
             nav.navigatePush({ route: { name: 'settings' }, overlay: 'none' });
           }}
           onOpenSearchForSlot={(slot) => {
+            clearEditSession();
             setActiveSlot(slot);
             setDraftItems([]);
             setStatusNotice(null);
             nav.navigatePush({ route: { name: 'search' }, overlay: 'none' });
           }}
           onOpenScan={() => {
+            clearEditSession();
             setActiveSlot(guessCurrentMealSlot());
             setDraftItems([]);
             setStatusNotice(null);
             nav.navigatePush({ route: { name: 'camera' }, overlay: 'none' });
           }}
           onQuickUseRecipe={(recipe) => {
+            clearEditSession();
             setActiveSlot(guessCurrentMealSlot());
             setDraftItems([]);
             void handleSelectHouseRecipe(recipe);
           }}
           onOpenManageRecipes={() => nav.navigatePush({ overlay: 'recipes' })}
           onQuickExportIcs={(timer) => void handleQuickExportIcs(timer)}
+          onEditLog={(log) => void handleStartEditLog(log)}
           onSaveLeftoverFromLog={(log) => {
             const label = log.items.map((it) => it.display_name).slice(0, 2).join(' + ');
             nav.navigatePush({

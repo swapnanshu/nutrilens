@@ -16,6 +16,7 @@ export interface VerdictScreenProps {
   mealSlot: MealSlot;
   selectedDateIso?: string;
   todayIso?: string;
+  editMode?: boolean;
   verdict: VerdictResult;
   onBack: () => void;
   onOpenProfileSwitcher: () => void;
@@ -127,6 +128,7 @@ export function VerdictScreen({
   mealSlot,
   selectedDateIso,
   todayIso,
+  editMode = false,
   verdict,
   onBack,
   onOpenProfileSwitcher,
@@ -141,8 +143,11 @@ export function VerdictScreen({
     selectedDateIso && todayIso ? isPastDateIso(selectedDateIso, todayIso) : false;
   const dateLabel =
     selectedDateIso && todayIso ? formatDateStepperLabel(selectedDateIso, todayIso) : 'Today';
-  const logCtaLabel =
-    selectedDateIso && todayIso ? formatBackfillCtaLabel(selectedDateIso, todayIso) : 'Eat & Log';
+  const logCtaLabel = editMode
+    ? 'Save Changes'
+    : selectedDateIso && todayIso
+      ? formatBackfillCtaLabel(selectedDateIso, todayIso)
+      : 'Eat & Log';
 
   const isYouth = profile.age_group === 'under_18';
   const isQualitativeOnly =
@@ -289,7 +294,11 @@ export function VerdictScreen({
         <>
           <section className="nl-card stack-md" aria-live="polite">
             <div className="row-between">
-              {isPastDate ? (
+              {editMode ? (
+                <span className="nl-pill nl-pill-saffron tnum">
+                  {isPastDate ? `Editing ${dateLabel}` : 'Editing Meal'}
+                </span>
+              ) : isPastDate ? (
                 <span className="nl-pill nl-pill-saffron tnum">Backfilling {dateLabel}</span>
               ) : (
                 <span className="nl-pill nl-pill-emerald">Pre-Meal Verdict</span>
@@ -510,7 +519,7 @@ export function VerdictScreen({
           disabled={logging}
           onClick={() => void handleLog()}
         >
-          {logging ? 'Logging…' : logCtaLabel}
+          {logging ? (editMode ? 'Saving…' : 'Logging…') : logCtaLabel}
         </button>
       </footer>
     </main>

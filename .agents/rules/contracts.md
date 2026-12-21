@@ -172,6 +172,7 @@ export interface DailyQuotaKV {
   `slot_target = clamp(rem_kcal * (w_curr / W_rem), 0.5 * base_slot, 1.5 * base_slot)`.
 - Actionable meal acceptance band (**±15% flexibility**): `[round(slot_target * 0.85), round(slot_target * 1.15)]`.
 - If meal midpoint exceeds `slot_target * 1.15`, compute reduction in calibrated household units (rounded to nearest `0.5` unit, e.g., *"skip ½ katori rice"* or *"1 fewer roti"*).
+- **In-Place Edit Exclusion Invariant (`editingLogId`):** When rectifying an existing `MealLogRecord`, filter `log.id !== editingLogId` out of `dayLogs` before computing `logged_kcal`, `W_rem`, and post-meal remaining bars so the prior version of the edited meal is **never double-counted**. On save, overwrite in-place via `db.meal_logs.put()` preserving `id` and original `logged_at`, and reject `items.length === 0` (route to delete instead).
 
 ### 3.3 Oil / Ghee Richness Deltas & Dynamic Food Portion Profiles
 Standard vegetable oil / ghee energy density: **`1 tsp (5 ml) = 4.5 g fat = 40.5 kcal`**. Applied deterministically according to the food's resolved fat mode (`packages/shared/src/math/portionProfiles.ts`):

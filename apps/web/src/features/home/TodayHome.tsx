@@ -17,6 +17,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
+  PencilIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
@@ -56,6 +57,7 @@ export interface TodayHomeProps {
   onQuickUseRecipe: (recipe: HouseRecipeRecord) => void;
   onOpenManageRecipes: () => void;
   onQuickExportIcs: (timer: FreshnessTimerRecord) => void;
+  onEditLog?: (log: MealLogRecord) => void;
   onSaveLeftoverFromLog: (log: MealLogRecord) => void;
   onDeleteLog: (logId: string) => void;
 }
@@ -85,6 +87,7 @@ export function TodayHome({
   onQuickUseRecipe,
   onOpenManageRecipes,
   onQuickExportIcs,
+  onEditLog,
   onSaveLeftoverFromLog,
   onDeleteLog,
 }: TodayHomeProps) {
@@ -526,15 +529,28 @@ export function TodayHome({
 
                       return (
                         <div key={log.id} className="logged-meal-row">
-                          <div className="stack-xs">
+                          <button
+                            type="button"
+                            className="logged-meal-main"
+                            aria-label={`Edit logged ${MEAL_SLOT_LABELS[slot]} meal`}
+                            onClick={() => onEditLog?.(log)}
+                          >
                             <span className="logged-meal-names">{names.join(' + ')}</span>
                             {!isQualitativeOnly ? (
                               <span className="hit-meta tnum">
                                 {formatRange([lowSum, highSum], 'kcal')}
                               </span>
                             ) : null}
-                          </div>
+                          </button>
                           <div className="row-compact">
+                            <button
+                              type="button"
+                              className="nl-icon-btn"
+                              aria-label={`Edit logged ${MEAL_SLOT_LABELS[slot]}`}
+                              onClick={() => onEditLog?.(log)}
+                            >
+                              <PencilIcon />
+                            </button>
                             {!isPastDate ? (
                               <button
                                 type="button"

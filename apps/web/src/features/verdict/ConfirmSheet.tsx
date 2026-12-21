@@ -8,6 +8,7 @@ import {
   type VesselCalibration,
 } from '@nutrilens/shared';
 import {
+  CalendarIcon,
   CloseIcon,
   MinusIcon,
   PlusIcon,
@@ -20,6 +21,7 @@ import {
   isPastDateIso,
   MEAL_SLOT_LABELS,
 } from '../../lib/date.js';
+import { DateCalendarSheet } from '../home/DateCalendarSheet.js';
 import type { ConfirmDraftItem } from '../recipes/recipeHelpers.js';
 import type { VisionBackend } from '../vision-t2/deviceCapabilities.js';
 import type { VisionCandidateChip } from '../vision-t2/siglipRanking.js';
@@ -46,6 +48,8 @@ export interface ConfirmSheetProps {
   mealSlot: MealSlot;
   selectedDateIso?: string;
   todayIso?: string;
+  editMode?: boolean;
+  profileId?: string;
   items: readonly ConfirmDraftItem[];
   vessel: VesselCalibration;
   visionSession?: ConfirmPlateVisionSession | null;
@@ -53,6 +57,10 @@ export interface ConfirmSheetProps {
   visionDownloadPct?: number;
   onSelectVisionChip?: (chip: VisionCandidateChip) => void;
   onDownloadVision?: () => void;
+  onChangeMealSlot?: (nextSlot: MealSlot) => void;
+  onChangeDateIso?: (nextDateIso: string) => void;
+  onSaveChanges?: () => Promise<void>;
+  onDeleteMeal?: () => Promise<void>;
   onUpdateUnit: (draftId: string, nextUnit: HouseholdUnit) => void;
   onUpdateQty: (draftId: string, nextQty: number) => void;
   onUpdateOil: (draftId: string, nextOil: OilLevel) => void;
@@ -78,10 +86,19 @@ const TOPPING_TSP_OPTIONS = [
   { value: '2', label: '2 tsp' },
 ] as const;
 
+const MEAL_SLOT_OPTIONS: readonly { value: MealSlot; label: string }[] = [
+  { value: 'breakfast', label: 'Breakfast' },
+  { value: 'lunch', label: 'Lunch' },
+  { value: 'snack', label: 'Snack' },
+  { value: 'dinner', label: 'Dinner' },
+];
+
 export function ConfirmSheet({
   mealSlot,
   selectedDateIso,
   todayIso,
+  editMode = false,
+  profileId,
   items,
   vessel,
   visionSession,
@@ -89,6 +106,10 @@ export function ConfirmSheet({
   visionDownloadPct = 0,
   onSelectVisionChip,
   onDownloadVision,
+  onChangeMealSlot,
+  onChangeDateIso,
+  onSaveChanges,
+  onDeleteMeal,
   onUpdateUnit,
   onUpdateQty,
   onUpdateOil,
@@ -104,6 +125,8 @@ export function ConfirmSheet({
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [editingQtyId, setEditingQtyId] = useState<string | null>(null);
   const [editingQtyText, setEditingQtyText] = useState('');
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [submittingEdit, setSubmittingEdit] = useState(false);
 
   const isPastDate =
     selectedDateIso && todayIso ? isPastDateIso(selectedDateIso, todayIso) : false;
@@ -128,11 +151,31 @@ export function ConfirmSheet({
     setEditingQtyId(null);
   }
 
+  async function handleSaveEditClick() {
+    if (!onSaveChanges) return;
+    setSubmittingEdit(true);
+    try {
+      await onSaveChanges();
+    } finally {
+      setSubmittingEdit(false);
+    }
+  }
+
+  async function handleDeleteMealClick() {
+    if (!onDeleteMeal) return;
+    setSubmittingEdit(true);
+    try {
+      await onDeleteMeal();
+    } finally {
+      setSubmittingEdit(false);
+    }
+  }
+
   return (
     <main className="app-shell confirm-shell">
       <header className="top-bar">
         <div className="row-compact">
-          {visionSession?.previewUrl ? (
+          {!editMode && visionSession?.previewUrl ? (
             <img
               src={visionSession.previewUrl}
               alt="Captured plate preview"
@@ -142,12 +185,13 @@ export function ConfirmSheet({
             />
           ) : null}
           <div className="stack-xs">
-            <h1 className="nl-heading">Confirm Plate</h1>
-            <div className="hit-meta-row">
-              <span className="nl-pill">{MEAL_SLOT_LABELS[mealSlot]} · Adaptive portions</span>
-              {isPastDate ? (
-                <span className="nl-pill nl-pill-saffron tnum">Backfilling {dateLabel}</span>
-              ) : null}
+            <h1 className="nl-heading">{editMode ? 'Edit Meal' : 'Confirm Plate'}</h1>
+            {!editMode ? (
+              <div className="hit-meta-row">
+                <span className="nl-pill">{MEAL_SLOT_LABELS[mealSlot]} · Adaptive portions</span>
+                {isPastDate ? (
+                  <span className="nl-pill nl-pill-saffron tnum">Backfilling {dateLabel}</span>
+                ) : null}
               {visionSession?.cloudRefining ? (
                 <span className="nl-pill nl-pill-saffron" aria-live="polite">
                   {visionSession.cloudSlowHint
@@ -178,18 +222,46 @@ export function ConfirmSheet({
                   {visionSession.cloudLocalModePill}
                 </span>
               ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
         </div>
-        <button
-          type="button"
-          className="nl-icon-btn"
-          aria-label="Close confirm sheet"
-          onClick={onCancel}
-        >
-          <CloseIcon />
-        </button>
+        <div className="row-compact">
+          {editMode && selectedDateIso && todayIso ? (
+            <button
+              type="button"
+              className="edit-date-pill tnum"
+              aria-label={`Change meal date, currently ${dateLabel}`}
+              aria-haspopup="dialog"
+              aria-expanded={calendarOpen}
+              onClick={() => setCalendarOpen(true)}
+            >
+              <CalendarIcon className="date-stepper-cal-icon" />
+              <span>{dateLabel}</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="nl-icon-btn"
+            aria-label={editMode ? 'Close edit meal' : 'Close confirm sheet'}
+            onClick={onCancel}
+          >
+            <CloseIcon />
+          </button>
+        </div>
       </header>
+
+      {editMode && onChangeMealSlot ? (
+        <section className="stack-xs" aria-label="Reassign meal slot">
+          <SlidingGlassTrack
+            ariaLabel="Meal slot"
+            options={MEAL_SLOT_OPTIONS}
+            value={mealSlot}
+            onChange={onChangeMealSlot}
+            variant="emerald"
+          />
+        </section>
+      ) : null}
 
       {visionSession && !visionSession.cloudProvider && visionSession.chips.length > 0 ? (
         <section className="stack-xs" aria-label="Offline Top-5 dish suggestions">
@@ -244,7 +316,44 @@ export function ConfirmSheet({
       ) : null}
 
       <section className="stack-md">
+        {editMode && items.length === 0 ? (
+          <article className="nl-card stack-xs" aria-live="polite">
+            <span className="hit-title">All dishes removed</span>
+            <p className="field-note">
+              Add an item below, or tap Delete Meal to remove this log completely.
+            </p>
+          </article>
+        ) : null}
+
         {items.map((item) => {
+          if (item.preserved_log_item) {
+            return (
+              <article key={item.draft_id} className="nl-card stack-sm">
+                <div className="row-between">
+                  <div className="stack-xs">
+                    <span className="hit-title">{item.preserved_log_item.display_name}</span>
+                    <div className="hit-meta-row">
+                      <span className="nl-pill nl-pill-saffron">
+                        Catalog entry unavailable (read-only)
+                      </span>
+                      <span className="hit-meta tnum">
+                        {item.preserved_log_item.qty} {item.preserved_log_item.unit}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="nl-icon-btn"
+                    aria-label={`Remove ${item.preserved_log_item.display_name}`}
+                    onClick={() => onRemoveItem(item.draft_id)}
+                  >
+                    <TrashIcon />
+                  </button>
+                </div>
+              </article>
+            );
+          }
+
           const profile = resolveFoodPortionProfile(item.food, vessel);
           const activeOpt = profile.unitOptions.find((o) => o.unit === item.unit);
           const unitOptions = activeOpt
@@ -422,7 +531,7 @@ export function ConfirmSheet({
 
         <button type="button" className="nl-btn-glass" onClick={onAddMore}>
           <PlusIcon />
-          <span>Add another dish to this plate</span>
+          <span>{editMode ? 'Add item' : 'Add another dish to this plate'}</span>
         </button>
 
         {savingOpen ? (
@@ -470,25 +579,70 @@ export function ConfirmSheet({
         ) : null}
       </section>
 
-      <footer className="sticky-action-dock">
-        <button
-          type="button"
-          className="nl-btn-glass"
-          disabled={items.length === 0}
-          onClick={() => setSavingOpen((v) => !v)}
-        >
-          <StarIcon />
-          <span>Save Combo</span>
-        </button>
-        <button
-          type="button"
-          className="nl-btn-primary"
-          disabled={items.length === 0}
-          onClick={onSeeVerdict}
-        >
-          See Verdict →
-        </button>
-      </footer>
+      {editMode ? (
+        items.length === 0 ? (
+          <footer className="sticky-action-dock sticky-action-dock-single">
+            <button
+              type="button"
+              className="nl-btn-coral"
+              disabled={submittingEdit}
+              onClick={() => void handleDeleteMealClick()}
+            >
+              <TrashIcon />
+              <span>{submittingEdit ? 'Deleting…' : 'Delete Meal'}</span>
+            </button>
+          </footer>
+        ) : (
+          <footer className="sticky-action-dock">
+            <button
+              type="button"
+              className="nl-btn-glass"
+              disabled={submittingEdit}
+              onClick={onSeeVerdict}
+            >
+              Preview Verdict
+            </button>
+            <button
+              type="button"
+              className="nl-btn-primary"
+              disabled={submittingEdit}
+              onClick={() => void handleSaveEditClick()}
+            >
+              {submittingEdit ? 'Saving…' : 'Save Changes'}
+            </button>
+          </footer>
+        )
+      ) : (
+        <footer className="sticky-action-dock">
+          <button
+            type="button"
+            className="nl-btn-glass"
+            disabled={items.length === 0}
+            onClick={() => setSavingOpen((v) => !v)}
+          >
+            <StarIcon />
+            <span>Save Combo</span>
+          </button>
+          <button
+            type="button"
+            className="nl-btn-primary"
+            disabled={items.length === 0}
+            onClick={onSeeVerdict}
+          >
+            See Verdict →
+          </button>
+        </footer>
+      )}
+
+      {calendarOpen && editMode && profileId && selectedDateIso && todayIso && onChangeDateIso ? (
+        <DateCalendarSheet
+          profileId={profileId}
+          selectedDateIso={selectedDateIso}
+          todayIso={todayIso}
+          onSelectDate={(nextDate) => onChangeDateIso(nextDate)}
+          onClose={() => setCalendarOpen(false)}
+        />
+      ) : null}
     </main>
   );
 }
